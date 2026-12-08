@@ -225,14 +225,26 @@ function bookmarkletSource(appURL){
         reqs = [scrape(box, tn)];
       }
       const payload = { type:"rscvd-requests", library:(location.pathname.match(/library\/(\d+)/) || [])[1] || "", collectedAt:new Date().toISOString(), complete: !!document.querySelector(".list-row"), requests:reqs };
-      try { await navigator.clipboard.writeText(JSON.stringify(payload)); } catch(e){}
-      toast("Collected " + reqs.length + " request" + (reqs.length === 1 ? "" : "s") + ". Opening the review site…");
-      const w = window.open(APP + "#import", "rscvd-review");
-      if (!w){ toast("Collected " + reqs.length + " requests and copied them. Your browser blocked the new tab: open the review site and click Paste requests."); return; }
-      let sent = false;
-      const onMsg = e => { if (e.source === w && e.data && e.data.type === "rscvd-ready" && !sent){ sent = true; w.postMessage(payload, "*"); toast("Sent " + reqs.length + " requests to the review site."); window.removeEventListener("message", onMsg); } };
-      window.addEventListener("message", onMsg);
-      setTimeout(() => { if (!sent) toast("The review site didn't answer. The requests are copied: click Paste requests there."); }, 20000);
+      // Safari (and some Chrome setups) only allow copying and opening a tab right after a click,
+      // so the hand-off waits for a click on this button.
+      const n = reqs.length;
+      const box = document.getElementById("rscvd-review-toast");
+      box.textContent = "Collected " + n + " request" + (n === 1 ? "" : "s") + ". ";
+      const btn = document.createElement("button");
+      btn.textContent = "Open in Lending Review";
+      btn.style.cssText = "margin-left:6px;background:#fff;color:#00492c;border:0;border-radius:6px;padding:6px 12px;font:600 14px Archivo,Arial,sans-serif;cursor:pointer";
+      box.appendChild(btn);
+      btn.onclick = () => {
+        const json = JSON.stringify(payload);
+        try { navigator.clipboard.writeText(json).catch(() => {}); } catch(e){}
+        const w = window.open(APP + "#import", "rscvd-review");
+        if (!w){ toast("Your browser blocked the new tab. The requests are copied: open Lending Review, click Get requests, and paste them."); return; }
+        toast("Sending " + n + " requests…");
+        let sent = false;
+        const onMsg = e => { if (e.source === w && e.data && e.data.type === "rscvd-ready" && !sent){ sent = true; w.postMessage(payload, "*"); toast("Sent " + n + " requests to Lending Review."); window.removeEventListener("message", onMsg); } };
+        window.addEventListener("message", onMsg);
+        setTimeout(() => { if (!sent) toast("Lending Review didn't answer. The requests are copied: click Get requests there and paste them."); }, 20000);
+      };
     })();
   };
   // Encoded so the browser keeps line breaks (and "%" signs) intact when the link becomes a bookmark

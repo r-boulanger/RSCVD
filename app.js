@@ -146,6 +146,7 @@ function pasteImport(text){
   text = String(text || "").trim();
   let list = null, complete = false;
   try { const j = JSON.parse(text); list = Array.isArray(j) ? j : j.requests; complete = !!j.complete; } catch(e){}
+  if (!list && /^javascript:/i.test(text)){ alert("That's the bookmark's code, not requests. Put it in a bookmark's address, click the bookmark on RSCVD's Orphaned requests page, then click \"Open in Lending Review\" when it finishes."); return; }
   if (!list){ const one = parseRequestText(text); list = one.tn ? [one] : []; }
   if (!list.length){ alert("I couldn't find a request in that. Paste what the bookmark copied, or a request's text including its number."); return; }
   const r = importRequests(list, complete); afterImport(r);
