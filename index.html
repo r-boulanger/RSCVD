@@ -88,7 +88,7 @@
   .bm{display:inline-block;background:var(--green);color:#fff !important;text-decoration:none;padding:7px 14px;border-radius:6px;font-weight:500;cursor:grab}
   #settings{position:absolute;right:24px;top:62px;z-index:5;background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;width:360px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
   footer{background:var(--mint);font-size:12.5px;color:var(--muted);padding:6px 24px;display:flex;gap:16px}
-  @media (max-width:980px){ main{grid-template-columns:1fr} #detailPane{border-left:0;border-top:1px solid var(--line)} }
+  @media (max-width:980px){ main{display:block;overflow:auto} #listPane,#detailPane{overflow:visible} #listPane{max-height:none} #detailPane{border-left:0;border-top:1px solid var(--line)} .top .in{padding:8px 12px} .tabs{padding:0 8px} }
 </style>
 </head>
 <body>
