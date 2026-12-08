@@ -165,6 +165,22 @@ if (location.hash === "#import" && window.opener){
   });
   setTimeout(() => clearInterval(ping), 30000);
 }
+// If the hand-off didn't arrive (the browser opened us without a link back), the
+// bookmark also copied the requests: Cmd/Ctrl+V anywhere on the page brings them in.
+if (location.hash === "#import") setTimeout(() => {
+  if (location.hash !== "#import") return;
+  const pane = $("listPane");
+  pane.insertAdjacentHTML("afterbegin", '<div class="setup" id="pasteHint" style="margin-bottom:12px"><h2>Almost there</h2><p>The bookmark copied the requests. Press <strong>' + (/Mac|iPhone|iPad/.test(navigator.platform || "") ? "Cmd" : "Ctrl") + '+V</strong> on this page to bring them in.</p></div>');
+}, window.opener ? 4000 : 300);
+document.addEventListener("paste", e => {
+  if (e.target.closest && e.target.closest("input, textarea")) return;
+  const text = e.clipboardData && e.clipboardData.getData("text/plain");
+  if (!text) return;
+  e.preventDefault();
+  const h = $("pasteHint"); if (h) h.remove();
+  history.replaceState(null, "", location.pathname);
+  pasteImport(text);
+});
 
 /* ---------------------------------------------------------------
    Detail panel
