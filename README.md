@@ -1,0 +1,26 @@
+# RSCVD Lending Review (Bowdoin)
+
+A web page for working through RSCVD's **orphaned lending requests**: it collects every request from RSCVD, checks each one against Bowdoin's access, sorts them, and lets staff review and save a complete PDF as `TN.pdf` before supplying it in RSCVD.
+
+## How it works
+
+1. **Collect.** The *Send to Lending Review* bookmarklet (drag it from the site's *Get requests* panel) runs on RSCVD's Orphaned requests page. It switches to 100 rows, steps through every page, reads each request (TN, requesting library, citation, ISSN/ISBN/DOI/PMID), and hands them to this site. On a single request's page it sends that request, including the "Original publisher's version" note.
+2. **Check automatically.** For every request the site asks:
+   - **Europe PMC** (when there's a PMID or DOI) for the DOI, volume, pages and any free full text;
+   - **Bowdoin's Alma link resolver** (`bowdoin.primo.exlibrisgroup.com/view/uresolver/01CBB_BOWC/openurl`, no sign-in) for online access *for that date*, print holdings, and Colby/Bates holdings.
+3. **Sort.** Requests land in *Likely available*, *Print only*, *Needs a look* (no identifiers, or the check failed) and *Not available*. Staff can override with **✗ Not available**, **✓ Can supply** and **Supplied in RSCVD**. Flags are kept in this browser.
+4. **Review a PDF.** On a request: Primo links (Find It, DOI, title, ISSN), an optional Crossref/OpenAlex citation check, then drop the downloaded PDF in. The page counts pages against the citation, looks for the title and author, flags preview/paywall wording and author manuscripts, and shows the PDF.
+5. **Save.** *Save as TN.pdf* writes into a folder you choose once (Chrome/Edge), or downloads `TN.pdf` elsewhere.
+6. **Supply** in RSCVD: parachute (*Will supply*) → attach `TN.pdf` → send. Nothing is sent to RSCVD from this site.
+
+## Files
+
+- `index.html`, `app.js`: the site.
+- `rscvd.js`: request parsing, the resolver check and the bookmarklet.
+- `citecheck.js`: citation matching and Primo/OpenURL links, copied from [ILL-Addons](https://github.com/r-boulanger/ILL-Addons) `verify.html`.
+- `sample-requests.json`: a few real requests from 2026-12-08 to try it with.
+- `tests/test.js`: `node tests/test.js`.
+
+## Hosting
+
+It's a static site. Serve the folder over https (GitHub Pages works) so the bookmarklet can open it and the folder picker is allowed.

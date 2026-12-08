@@ -1,0 +1,138 @@
+{
+ "note": "Sample requests copied from RSCVD's orphaned list on 2026-12-08, for trying the site out.",
+ "complete": false,
+ "requests": [
+  {
+   "tn": "31133",
+   "lib": "University of Northampton Library",
+   "created": "12/08/2026 5:52 PM",
+   "jtitle": "Minerva cardioangiologica",
+   "atitle": "Clinical and capillaroscopic evaluation of chronic uncomplicated venous insufficiency with procyanidins extracted from vitis vinifera",
+   "au": "A Costantini, T De Bernardi, A Gotti",
+   "year": "1999",
+   "pub": "National Institutes of Health",
+   "issn": "0026-4725",
+   "pmid": "10356940",
+   "notes": "Original publisher's version (not OA author's version)"
+  },
+  {
+   "tn": "31128",
+   "lib": "Atlantic Technological University Ireland",
+   "created": "12/08/2026 2:37 PM",
+   "jtitle": "The Other Clare",
+   "atitle": "Quinn Friary Graffiti",
+   "au": "Mary Kearns",
+   "year": "2015"
+  },
+  {
+   "tn": "31121",
+   "lib": "Qatar National Library",
+   "created": "12/08/2026 1:41 PM",
+   "jtitle": "Zhongguo xunzheng yixue zazhi",
+   "atitle": "Effects of Venlafaxine and Carbamazepine for Painful Peripheral Diabetic Neuropathy: A Randomized, Double-blind and Double- dummy, Controlled Multi-center Trial",
+   "au": "Haiyan Jia, Qifu Li, Dian-Ping Song",
+   "year": "2006",
+   "issn": "1672-2531"
+  },
+  {
+   "tn": "31116",
+   "lib": "The American College of Greece",
+   "created": "12/08/2026 1:03 PM",
+   "kind": "book",
+   "jtitle": "Proceedings of the Twenty-First World Congress of Philosophy",
+   "atitle": "Globalization and Ethnic Conflict",
+   "au": "Adamantia Pollis",
+   "year": "2007",
+   "doi": "10.5840/wcp212007139"
+  },
+  {
+   "tn": "31111",
+   "lib": "American University of Beirut - University Libraries",
+   "created": "12/08/2026 12:04 PM",
+   "kind": "book",
+   "jtitle": "La Maddalena di Piero di Cosimo",
+   "atitle": "Tra Ovidio e Savonarola: Le donne fiorentine e l'arte della bellezza",
+   "au": "Fernanda Alfieri, Edith Gabrielli, Serena Galasso and Isabella Lazzarini",
+   "year": "2026",
+   "isbn": "978-88-366-6444-3"
+  },
+  {
+   "tn": "31101",
+   "lib": "University of Balamand Libraries",
+   "created": "12/08/2026 9:15 AM",
+   "jtitle": "Mitteilungen zur Christlichen Archäologie",
+   "atitle": "Early Christian reliquary from the Peter the Great collection in Saint Petersburg",
+   "au": "Yuri A. Piatnitsky",
+   "year": "2007",
+   "doi": "10.1553/micha12s73"
+  },
+  {
+   "tn": "31100",
+   "lib": "Kadir Has University Information Center",
+   "created": "12/08/2026 9:14 AM",
+   "jtitle": "Journal des anthropologues",
+   "atitle": "Catégoriser le turquisme, conceptualiser le fascisme",
+   "au": "Aurélie Stern",
+   "year": "2026",
+   "issn": "1156-0428",
+   "doi": "10.4000/175ju"
+  },
+  {
+   "tn": "31096",
+   "lib": "Ibn Haldun University Library",
+   "created": "12/08/2026 8:18 AM",
+   "jtitle": "Der Schweizer Treuhänder",
+   "atitle": "Rechtsfragen zum Spaltungsverfahren des Fusionsgesetzes: Aufbauende Anregungen mit Auslegungsvorschlägen",
+   "au": "Peter Böckli",
+   "year": "2004",
+   "issn": "0036-746X"
+  },
+  {
+   "tn": "31092",
+   "lib": "University of the Witwatersrand",
+   "created": "12/08/2026 7:15 AM",
+   "jtitle": "Journal of Business Ethics Education",
+   "atitle": "Pedagogical Methods Used to Teach Ethics in University Accounting Education: A Systematic Literature Review",
+   "au": "Sihaam Shamsoodien, Mariam Bardien",
+   "year": "2025",
+   "pub": "Philosophy Documentation Center",
+   "issn": "1649-5195",
+   "doi": "10.5840/jbee2025222"
+  },
+  {
+   "tn": "31090",
+   "lib": "University of Nizwa Library",
+   "created": "12/08/2026 6:10 AM",
+   "kind": "book",
+   "jtitle": "Cancer and Occupational Therapy: Enabling Performance and Participation Across the Lifespan",
+   "au": "Braveman, B., & Newman, R. (Eds.)",
+   "year": "2020",
+   "pub": "American Occupational Therapy Association.",
+   "doi": "10.7139/2020.978-1-56900-602-3"
+  },
+  {
+   "tn": "31082",
+   "lib": "University of Nebraska-Lincoln Libraries",
+   "created": "12/07/2026 6:43 PM",
+   "jtitle": "Indian journal of agronomy",
+   "atitle": "The research gap lies in the limited understanding of the conjoint application of coated urea and organic manure on rice cultivation",
+   "au": "Amit Kumar",
+   "year": "2024",
+   "issn": "0974-4460",
+   "doi": "DOI: https://doi.org/10.59797/ija.v69i4.5506"
+  },
+  {
+   "tn": "90001",
+   "lib": "Sample: a request Bowdoin should be able to fill",
+   "created": "",
+   "jtitle": "Nature",
+   "atitle": "A distinct abundant group of microbial rhodopsins discovered using functional metagenomics",
+   "au": "Pushkarev",
+   "year": "2018",
+   "vol": "558",
+   "pages": "595-599",
+   "issn": "0028-0836",
+   "doi": "10.1038/s41586-018-0225-9"
+  }
+ ]
+}
