@@ -127,7 +127,7 @@ function select(tn){
    --------------------------------------------------------------- */
 function setupHTML(){
   return '<div class="setup"><h2>Get the orphaned requests from RSCVD</h2><ol>' +
-    '<li>Drag this button to your bookmarks bar: <a class="bm" id="bmLink" href="#">Send to Lending Review</a></li>' +
+    '<li>Drag this button to your bookmarks bar: <a class="bm" id="bmLink" href="#">Send to Lending Review</a> <button id="bmCopy" title="For browsers that can't drag, like Safari on iPhone or iPad">Copy bookmark code</button></li>' +
     '<li>Open RSCVD → Lending → <strong>Orphaned requests</strong> and click the bookmark. It goes through every page (100 rows at a time), then opens this site with all the requests.</li>' +
     "<li>This site checks each one against Bowdoin's access and sorts them into <em>Likely available</em>, <em>Print only</em>, <em>Needs a look</em> and <em>Not available</em>.</li></ol>" +
     '<p class="muted">Clicking it on a single request\'s page sends just that request, including its "publisher\'s version" note.</p>' +
@@ -138,6 +138,7 @@ function setupHTML(){
 function wireSetup(){
   const a = $("bmLink"); if (a) a.href = bookmarkletSource(APP_URL);
   if (a) a.onclick = e => { e.preventDefault(); alert("Drag this button to your bookmarks bar, then click it on RSCVD's Orphaned requests page."); };
+  const c = $("bmCopy"); if (c) c.onclick = async () => { await navigator.clipboard.writeText(bookmarkletSource(APP_URL)); c.textContent = "Copied: paste it as a bookmark's address"; };
   const p = $("btnPaste"); if (p) p.onclick = () => pasteImport($("pasteBox").value);
   const s = $("btnSample"); if (s) s.onclick = async () => { const r = await fetch("sample-requests.json"); const j = await r.json(); importRequests(j.requests, false); afterImport(); };
 }
