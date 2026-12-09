@@ -13,7 +13,7 @@ const APP_URL = location.href.split("#")[0].replace(/index\.html$/, "");
 const KEY = "rscvd-queue-v1";
 let Q = load();
 function load(){ try { return JSON.parse(localStorage.getItem(KEY)) || { items:{}, order:[] }; } catch(e){ return { items:{}, order:[] }; } }
-function save(){ localStorage.setItem(KEY, JSON.stringify(Q)); }
+let save = function(){ localStorage.setItem(KEY, JSON.stringify(Q)); };
 
 function importRequests(list, complete){
   const incoming = list.map(cleanRequest).filter(r => r.tn);
@@ -36,6 +36,8 @@ function importRequests(list, complete){
   save();
   return { added, total:incoming.length, seenBefore:incoming.length - added };
 }
+/* Marked "Can supply" (or saved) but not yet marked Supplied in RSCVD */
+const toSupply = it => it.flag === "available";
 const isNew = it => it.firstSeen && it.firstSeen === Q.lastImport && !it.flag;
 
 /* What a request counts as right now */
@@ -49,7 +51,7 @@ function cat(it){
   return ({ online:"available", free:"available", print:"print", check:"check", none:"unavailable" })[it.auto.status] || "check";
 }
 const CATS = [
-  ["new", "New"], ["pdf", "PDF found"], ["available", "Likely available"], ["print", "Print only"], ["check", "Needs a look"],
+  ["new", "New"], ["tosupply", "To supply"], ["pdf", "PDF found"], ["available", "Likely available"], ["print", "Print only"], ["check", "Needs a look"],
   ["unavailable", "Not available"], ["supplied", "Supplied"], ["all", "All"]
 ];
 const BADGE = { available:"Likely available", print:"Print only", check:"Needs a look", unavailable:"Not available", supplied:"Supplied", pending:"Checking…" };
@@ -210,6 +212,7 @@ function renderTabs(){
   for (const it of v){ const c = cat(it); n[c] = (n[c] || 0) + 1; }
   n.all = v.length;
   n.pdf = v.filter(hasPdf).length;
+  n.tosupply = v.filter(toSupply).length;
   n.new = v.filter(isNew).length;
   $("tabs").innerHTML = CATS.map(([k, label]) => '<button data-tab="' + k + '" class="' + (TAB === k ? "on" : "") + '">' + label + '<span class="n">' + (n[k] || 0) + "</span></button>").join("") +
     '<span class="grow"></span><span class="prog">' + (RUNNING ? "Checking Bowdoin's access… " + DONE + " of " + TODO : FETCHING ? "Fetching PDFs… " + FDONE + " of " + FTODO : Q.importedAt ? "Collected " + new Date(Q.importedAt).toLocaleString([], { month:"short", day:"numeric", hour:"numeric", minute:"2-digit" }) : "") + "</span>";
@@ -222,7 +225,7 @@ function renderList(){
   const v = visible();
   if (!v.length){ pane.innerHTML = setupHTML(); wireSetup(); return; }
   const f = FILTER.toLowerCase();
-  const rows = v.filter(it => TAB === "all" || (TAB === "pdf" ? hasPdf(it) : TAB === "new" ? isNew(it) : cat(it) === TAB))
+  const rows = v.filter(it => TAB === "all" || (TAB === "pdf" ? hasPdf(it) : TAB === "tosupply" ? toSupply(it) : TAB === "new" ? isNew(it) : cat(it) === TAB))
                .filter(it => !f || JSON.stringify(it.req).toLowerCase().includes(f));
   let h = (SUMMARY ? '<div class="muted" style="background:#fff;border:1px solid var(--line);border-left:4px solid var(--green);border-radius:6px;padding:8px 12px;margin-bottom:10px">' + esc(SUMMARY) + "</div>" : "") + '<div class="tools"><input type="search" id="q" placeholder="Search requests" value="' + esc(FILTER) + '">' +
           '<button id="btnRecheck" title="Run the automatic check again for every request">Re-check all</button></div>';
@@ -522,6 +525,90 @@ async function savePdf(fileName){
 }
 
 /* ---------------------------------------------------------------
+   Sharing progress between computers
+   1. The PDFs folder: any TN.pdf already in it counts as saved, so it isn't fetched again.
+   2. A progress file (flags, notes, history; no PDFs). Export/Import in Settings, and,
+      when the PDFs folder is open, kept automatically as lending-review-progress.json
+      inside it, so computers sharing a synced folder stay in step.
+   --------------------------------------------------------------- */
+const PROGRESS_FILE = "lending-review-progress.json";
+const FLAG_RANK = { available:1, unavailable:2, supplied:3 };
+function progressData(){
+  const items = {};
+  for (const tn of Object.keys(Q.items)){
+    const it = Q.items[tn], o = { req:it.req, auto:it.auto, flag:it.flag || null, note:it.note || "", saved:!!it.saved, firstSeen:it.firstSeen || null, gone:!!it.gone };
+    if (it.chapter) o.chapter = it.chapter;
+    items[tn] = o;
+  }
+  return { app:"rscvd-lending-review", version:1, exportedAt:new Date().toISOString(), lastImport:Q.lastImport || null, prevImport:Q.prevImport || null, importedAt:Q.importedAt || null, items };
+}
+/* Merge another computer's progress into this one. Flags: the more final one wins
+   (Supplied over Not available over Can supply); "saved" and notes are kept from either. */
+function mergeProgress(d){
+  if (!d || d.app !== "rscvd-lending-review" || !d.items) throw new Error("That isn't a Lending Review progress file.");
+  let added = 0, updated = 0;
+  for (const [tn, o] of Object.entries(d.items)){
+    const it = Q.items[tn];
+    if (!it){ Q.items[tn] = { req:o.req, auto:o.auto || null, flag:o.flag || null, note:o.note || "", saved:!!o.saved, firstSeen:o.firstSeen || null, gone:!!o.gone, chapter:o.chapter }; added++; continue; }
+    let ch = false;
+    if (o.flag && (FLAG_RANK[o.flag] || 0) > (FLAG_RANK[it.flag] || 0)){ it.flag = o.flag; ch = true; }
+    if (o.saved && !it.saved){ it.saved = true; ch = true; }
+    if (o.note && !it.note){ it.note = o.note; ch = true; }
+    if (o.firstSeen && (!it.firstSeen || o.firstSeen < it.firstSeen)){ it.firstSeen = o.firstSeen; ch = true; }
+    if (!it.auto && o.auto){ it.auto = o.auto; ch = true; }
+    if (!it.chapter && o.chapter) it.chapter = o.chapter;
+    if (ch) updated++;
+  }
+  if (d.lastImport && (!Q.lastImport || d.lastImport > Q.lastImport)){ Q.prevImport = Q.lastImport || null; Q.lastImport = d.lastImport; }
+  Q.order = [...new Set([...Q.order, ...Object.keys(d.items)])].filter(tn => Q.items[tn]).sort((a, b) => +b - +a);
+  save();
+  return { added, updated };
+}
+function exportProgress(){
+  const blob = new Blob([JSON.stringify(progressData())], { type:"application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "lending-review-progress-" + new Date().toISOString().slice(0, 10) + ".json";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+/* The folder, if this browser may read it without asking (or ask, after a click) */
+async function folderIfAllowed(ask){
+  if (!canPickFolder) return null;
+  const h = await kvGet("folder").catch(() => null); if (!h) return null;
+  let p = await h.queryPermission({ mode:"readwrite" });
+  if (p !== "granted" && ask) p = await h.requestPermission({ mode:"readwrite" });
+  return p === "granted" ? h : null;
+}
+let SYNC_NOTE = "";
+async function syncFolder(ask){
+  const dir = await folderIfAllowed(ask);
+  if (!dir){ SYNC_NOTE = (await kvGet("folder").catch(() => null)) ? "ask" : ""; renderSyncBar(); return false; }
+  let marked = 0, merged = null;
+  try { const f = await (await dir.getFileHandle(PROGRESS_FILE)).getFile(); merged = mergeProgress(JSON.parse(await f.text())); } catch(e){ if (e.name !== "NotFoundError") console.warn("progress file:", e.message); }
+  for await (const [name, h] of dir.entries()){
+    const m = h.kind === "file" && name.match(/^(\d{3,7})\.pdf$/i); if (!m) continue;
+    const it = Q.items[m[1]]; if (it && !it.saved){ it.saved = true; if (!it.flag) it.flag = "available"; marked++; }
+  }
+  save(); await writeProgress(dir);
+  SYNC_NOTE = "Synced with " + dir.name + (marked ? ": " + marked + " already saved there" : "") + (merged && (merged.added + merged.updated) ? (marked ? ", " : ": ") + (merged.added + merged.updated) + " updated from the other computer" : "") + ".";
+  renderSyncBar(); renderTabs(); renderList();
+  return true;
+}
+async function writeProgress(dir){
+  try {
+    dir = dir || await folderIfAllowed(false); if (!dir) return;
+    try { const f = await (await dir.getFileHandle(PROGRESS_FILE)).getFile(); mergeProgress(JSON.parse(await f.text())); } catch(e){}
+    const w = await (await dir.getFileHandle(PROGRESS_FILE, { create:true })).createWritable(); await w.write(JSON.stringify(progressData())); await w.close();
+  } catch(e){ console.warn("couldn't write progress:", e.message); }
+}
+let writeTimer = null;
+const _save = save;
+save = function(){ _save(); clearTimeout(writeTimer); writeTimer = setTimeout(() => writeProgress(), 4000); };
+function renderSyncBar(){
+  const el = $("syncBar"); if (!el) return;
+  if (SYNC_NOTE === "ask"){ el.innerHTML = 'Check the PDFs folder for requests handled on another computer: <button id="syncBtn">Check folder</button>'; el.hidden = false; $("syncBtn").onclick = () => syncFolder(true); }
+  else { el.hidden = true; el.innerHTML = ""; }
+}
+
+/* ---------------------------------------------------------------
    Settings and start
    --------------------------------------------------------------- */
 async function renderFolderRow(){
@@ -529,7 +616,7 @@ async function renderFolderRow(){
   if (!canPickFolder){ row.textContent = "This browser downloads PDFs instead. Use Chrome or Edge to save into a folder."; return; }
   const f = await folder(false).catch(() => null);
   row.innerHTML = (f ? "<strong>" + esc(f.name) + "</strong> · " : "") + '<a href="#" id="chgFolder">' + (f ? "change" : "choose a folder") + "</a>";
-  $("chgFolder").onclick = async e => { e.preventDefault(); await kvSet("folder", null); try { await folder(true); } catch(err){} renderFolderRow(); };
+  $("chgFolder").onclick = async e => { e.preventDefault(); await kvSet("folder", null); try { await folder(true); } catch(err){} renderFolderRow(); syncFolder(false).then(renderSyncRow); };
 }
 async function renderHelperRow(){
   const v = await detectHelper();
@@ -538,14 +625,19 @@ async function renderHelperRow(){
     : 'Not installed in this browser. <a href="install-helper.html" target="_blank" rel="noopener">How to install it</a> (Chrome or Edge, about a minute).';
   const b = $("fetchAllBtn"); if (b) b.onclick = e => { e.preventDefault(); $("settings").hidden = true; fetchAll(true); };
 }
-$("btnSettings").onclick = () => { const s = $("settings"); s.hidden = !s.hidden; $("setEmail").value = cfg.email; renderFolderRow(); renderHelperRow(); };
+function renderSyncRow(){ const r = $("syncRow"); if (r) r.innerHTML = (SYNC_NOTE && SYNC_NOTE !== "ask" ? '<span class="m-ok">✓ ' + esc(SYNC_NOTE) + "</span><br>" : "") + 'Kept automatically in the PDFs folder as ' + PROGRESS_FILE + ', or move it by hand: <button id="expBtn">Export progress</button> <button id="impBtn">Import progress</button><input type="file" id="impFile" accept=".json,application/json" hidden> <span id="impMsg"></span>';
+  $("expBtn").onclick = exportProgress; $("impBtn").onclick = () => $("impFile").click();
+  $("impFile").onchange = async e => { const f = e.target.files[0]; if (!f) return;
+    try { const r = mergeProgress(JSON.parse(await f.text())); $("impMsg").innerHTML = '<span class="m-ok">✓ ' + r.added + " added, " + r.updated + " updated</span>"; renderTabs(); renderList(); if (SEL) renderDetail(); }
+    catch(err){ $("impMsg").innerHTML = '<span class="m-bad">' + esc(err.message) + "</span>"; } }; }
+$("btnSettings").onclick = () => { const s = $("settings"); s.hidden = !s.hidden; $("setEmail").value = cfg.email; renderFolderRow(); renderHelperRow(); renderSyncRow(); };
 $("setClose").onclick = () => $("settings").hidden = true;
 $("setSave").onclick = () => { cfg.email = $("setEmail").value.trim(); localStorage.setItem("rscvd-email", cfg.email); $("settings").hidden = true; };
 $("setReset").onclick = () => { if (confirm("Forget all " + Q.order.length + " requests and their flags in this browser?")){ Q = { items:{}, order:[] }; save(); SEL = null; renderTabs(); renderList(); renderDetail(); $("settings").hidden = true; } };
 $("btnSetup").onclick = () => { SEL = null; $("listPane").innerHTML = setupHTML(); wireSetup(); renderDetail(); };
 
 renderTabs(); renderList();
-detectHelper().then(() => { renderTabs(); recheckChapters().catch(() => {}).then(() => checkAll()).then(() => fetchAll()); });
+Promise.all([detectHelper(), syncFolder(false).catch(() => {})]).then(() => { renderTabs(); recheckChapters().catch(() => {}).then(() => checkAll()).then(() => fetchAll()); });
 
 /* ---------------------------------------------------------------
    In-app viewer. Primo lets itself be shown inside another page. With the
