@@ -14,12 +14,32 @@ const MAX_BYTES = 80 * 1024 * 1024;
 
 chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
   if (!msg || typeof msg !== "object") return;
-  if (msg.type === "ping"){ reply({ ok:true, version:VERSION }); return; }
+  if (msg.type === "ping"){
+    if (sender.tab && sender.tab.id >= 0) allowPanel(sender.tab.id).then(() => reply({ ok:true, version:VERSION, panel:true }), () => reply({ ok:true, version:VERSION, panel:false }));
+    else reply({ ok:true, version:VERSION, panel:false });
+    return true;
+  }
   if (msg.type === "fetchPdf"){
     fetchPdf(msg).then(reply, e => reply({ ok:false, reason:"The helper failed: " + (e && e.message || e) }));
     return true;   // answer comes later
   }
 });
+
+/* ---------- viewer panel ----------
+   Many sites send a header that says "don't show me inside another page".
+   Only for frames inside a Lending Review tab, drop that header so the page can
+   show in Lending Review's viewer panel. Other tabs and sites are untouched. */
+async function allowPanel(tabId){
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds:[tabId],
+    addRules:[{ id:tabId, priority:1,
+      action:{ type:"modifyHeaders", responseHeaders:[
+        { header:"x-frame-options", operation:"remove" },
+        { header:"content-security-policy", operation:"remove" } ] },
+      condition:{ tabIds:[tabId], resourceTypes:["sub_frame"] } }]
+  });
+}
+chrome.tabs.onRemoved.addListener(id => { chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds:[id] }).catch(() => {}); });
 
 /* ---------- helpers ---------- */
 const hostOf = u => { try { return new URL(u).host; } catch(e){ return String(u || ""); } };
