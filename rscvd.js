@@ -167,8 +167,10 @@ function enrich(q, epmc){
    collects every page; on a request's detail page it collects that one.
    Then it opens the review site and hands the requests over.
    --------------------------------------------------------------- */
-function bookmarkletSource(appURL){
-  const body = function(APP){
+/* The collector itself. The bookmark only loads collect.js from the site (built from
+   this function by tools/build.js), so changes here reach everyone without
+   anyone re-making their bookmark. */
+function rscvdCollector(APP){
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const T = (el, s) => { const e = s ? el.querySelector(s) : el; return e ? e.textContent.replace(/\s+/g, " ").trim() : ""; };
     const toast = (() => { let d = document.getElementById("rscvd-review-toast");
@@ -246,9 +248,12 @@ function bookmarkletSource(appURL){
         setTimeout(() => { if (!sent) toast("Lending Review didn't answer. The requests are copied: click Get requests there and paste them."); }, 20000);
       };
     })();
-  };
-  // Encoded so the browser keeps line breaks (and "%" signs) intact when the link becomes a bookmark
-  return "javascript:" + encodeURIComponent("(" + body.toString() + ")(" + JSON.stringify(appURL) + ");void 0");
 }
 
-if (typeof module !== "undefined") module.exports = { cleanRequest, toIlliad, parseRequestText, requestToHash, hashToRequest, resolverURL, decideAvailability, almaLookup, europePMC, enrich, bookmarkletSource, FIELDS };
+/* The bookmark: a short loader for collect.js */
+function bookmarkletSource(appURL){
+  const src = "(function(){var s=document.createElement('script');s.src=" + JSON.stringify(appURL.replace(/\/?$/, "/") + "collect.js?t=") + "+Date.now();s.onerror=function(){alert('Lending Review could not load its collector. Check your connection and try again.')};document.body.appendChild(s);})();void 0";
+  return "javascript:" + encodeURIComponent(src);
+}
+
+if (typeof module !== "undefined") module.exports = { rscvdCollector, cleanRequest, toIlliad, parseRequestText, requestToHash, hashToRequest, resolverURL, decideAvailability, almaLookup, europePMC, enrich, bookmarkletSource, FIELDS };

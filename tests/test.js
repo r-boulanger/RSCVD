@@ -57,7 +57,12 @@ t("bookmarklet is a single javascript: URL that parses", () => {
   const s = m.bookmarkletSource("https://example.org/RSCVD/");
   assert.ok(s.startsWith("javascript:(") && !/\n/.test(s));
   new Function(decodeURIComponent(s.slice("javascript:".length)));
-  assert.ok(s.length < 60000);
+  assert.ok(s.length < 2000 && /collect\.js/.test(decodeURIComponent(s)));
+});
+t("collect.js is built from the current collector", () => {
+  const built = fs.readFileSync(path.join(__dirname, "..", "collect.js"), "utf8");
+  assert.ok(built.includes(m.rscvdCollector.toString()), "run node tools/build.js");
+  new Function(built);
 });
 t("sample requests load", () => {
   const j = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "sample-requests.json"), "utf8"));

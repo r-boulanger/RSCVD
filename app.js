@@ -19,9 +19,13 @@ function importRequests(list, complete){
   const incoming = list.map(cleanRequest).filter(r => r.tn);
   const seen = new Set(incoming.map(r => r.tn));
   let added = 0;
+  // Requests first seen in this collection make up the New tab. A full collection starts a new
+  // batch; a single request sent from its own page joins the current batch.
+  const stamp = complete || !Q.lastImport ? new Date().toISOString() : Q.lastImport;
+  if (complete || !Q.lastImport){ Q.prevImport = Q.lastImport || null; Q.lastImport = stamp; }
   for (const r of incoming){
     const it = Q.items[r.tn];
-    if (!it){ Q.items[r.tn] = { req:r, auto:null, flag:null }; added++; }
+    if (!it){ Q.items[r.tn] = { req:r, auto:null, flag:null, firstSeen:stamp }; added++; }
     else { it.req = { ...it.req, ...r }; it.gone = false; }
   }
   // A full collection that no longer lists a request means someone else filled it or it was withdrawn
@@ -30,8 +34,9 @@ function importRequests(list, complete){
   Q.order.sort((a, b) => +b - +a);
   Q.importedAt = new Date().toISOString();
   save();
-  return { added, total:incoming.length };
+  return { added, total:incoming.length, seenBefore:incoming.length - added };
 }
+const isNew = it => it.firstSeen && it.firstSeen === Q.lastImport && !it.flag;
 
 /* What a request counts as right now */
 function cat(it){
@@ -43,7 +48,7 @@ function cat(it){
   return ({ online:"available", free:"available", print:"print", check:"check", none:"unavailable" })[it.auto.status] || "check";
 }
 const CATS = [
-  ["pdf", "PDF found"], ["available", "Likely available"], ["print", "Print only"], ["check", "Needs a look"],
+  ["new", "New"], ["pdf", "PDF found"], ["available", "Likely available"], ["print", "Print only"], ["check", "Needs a look"],
   ["unavailable", "Not available"], ["supplied", "Supplied"], ["all", "All"]
 ];
 const BADGE = { available:"Likely available", print:"Print only", check:"Needs a look", unavailable:"Not available", supplied:"Supplied", pending:"Checking…" };
@@ -162,6 +167,7 @@ function renderTabs(){
   for (const it of v){ const c = cat(it); n[c] = (n[c] || 0) + 1; }
   n.all = v.length;
   n.pdf = v.filter(hasPdf).length;
+  n.new = v.filter(isNew).length;
   $("tabs").innerHTML = CATS.map(([k, label]) => '<button data-tab="' + k + '" class="' + (TAB === k ? "on" : "") + '">' + label + '<span class="n">' + (n[k] || 0) + "</span></button>").join("") +
     '<span class="grow"></span><span class="prog">' + (RUNNING ? "Checking Bowdoin's access… " + DONE + " of " + TODO : FETCHING ? "Fetching PDFs… " + FDONE + " of " + FTODO : Q.importedAt ? "Collected " + new Date(Q.importedAt).toLocaleString([], { month:"short", day:"numeric", hour:"numeric", minute:"2-digit" }) : "") + "</span>";
   $("tabs").querySelectorAll("button[data-tab]").forEach(b => b.onclick = () => { TAB = b.dataset.tab; renderTabs(); renderList(); });
@@ -173,16 +179,16 @@ function renderList(){
   const v = visible();
   if (!v.length){ pane.innerHTML = setupHTML(); wireSetup(); return; }
   const f = FILTER.toLowerCase();
-  const rows = v.filter(it => TAB === "all" || (TAB === "pdf" ? hasPdf(it) : cat(it) === TAB))
+  const rows = v.filter(it => TAB === "all" || (TAB === "pdf" ? hasPdf(it) : TAB === "new" ? isNew(it) : cat(it) === TAB))
                .filter(it => !f || JSON.stringify(it.req).toLowerCase().includes(f));
-  let h = '<div class="tools"><input type="search" id="q" placeholder="Search requests" value="' + esc(FILTER) + '">' +
+  let h = (SUMMARY ? '<div class="muted" style="background:#fff;border:1px solid var(--line);border-left:4px solid var(--green);border-radius:6px;padding:8px 12px;margin-bottom:10px">' + esc(SUMMARY) + "</div>" : "") + '<div class="tools"><input type="search" id="q" placeholder="Search requests" value="' + esc(FILTER) + '">' +
           '<button id="btnRecheck" title="Run the automatic check again for every request">Re-check all</button></div>';
-  if (!rows.length) h += '<div class="empty">Nothing here.' + (TAB === "available" && RUNNING ? " Still checking…" : "") + "</div>";
+  if (!rows.length) h += '<div class="empty">' + (TAB === "new" ? "No new requests since the last collection." : "Nothing here.") + (RUNNING ? " Still checking…" : "") + "</div>";
   for (const it of rows){
     const q = it.req, c = cat(it);
     const why = it.flag ? "Marked by staff" + (it.note ? ": " + esc(it.note) : "") : it.auto ? esc((it.auto.reasons || [])[0] || "") : "";
     h += '<div class="item' + (q.tn === SEL ? " sel" : "") + '" data-tn="' + esc(q.tn) + '">' +
-         '<div><span class="tn">' + esc(q.tn) + '</span> <span class="lib">· ' + esc(q.lib || "") + (q.year ? " · " + esc(q.year) : "") + "</span></div>" +
+         '<div>' + (isNew(it) && TAB !== "new" ? '<span class="badge s-supplied" style="margin-right:6px">New</span>' : "") + '<span class="tn">' + esc(q.tn) + '</span> <span class="lib">· ' + esc(q.lib || "") + (q.year ? " · " + esc(q.year) : "") + "</span></div>" +
          '<span class="badge s-' + c + '">' + BADGE[c] + (it.saved ? " · PDF saved" : hasPdf(it) ? " · PDF found" : "") + "</span>" +
          '<div class="ti">' + itemTitle(q) + "</div>" + (why ? '<div class="why">' + why + "</div>" : "") + "</div>";
   }
@@ -216,7 +222,7 @@ function wireSetup(){
   if (a) a.onclick = e => { e.preventDefault(); alert("Drag this button to your bookmarks bar, then click it on RSCVD's Orphaned requests page."); };
   const c = $("bmCopy"); if (c) c.onclick = async () => { await navigator.clipboard.writeText(bookmarkletSource(APP_URL)); c.textContent = "Copied: paste it as a bookmark's address"; };
   const p = $("btnPaste"); if (p) p.onclick = () => pasteImport($("pasteBox").value);
-  const s = $("btnSample"); if (s) s.onclick = async () => { const r = await fetch("sample-requests.json"); const j = await r.json(); importRequests(j.requests, false); afterImport(); };
+  const s = $("btnSample"); if (s) s.onclick = async () => { const r = await fetch("sample-requests.json"); const j = await r.json(); afterImport(importRequests(j.requests, false)); };
 }
 function pasteImport(text){
   text = String(text || "").trim();
@@ -227,7 +233,11 @@ function pasteImport(text){
   if (!list.length){ alert("I couldn't find a request in that. Paste what the bookmark copied, or a request's text including its number."); return; }
   const r = importRequests(list, complete); afterImport(r);
 }
-function afterImport(){ TAB = "all"; renderTabs(); renderList(); checkAll().then(() => { if (TAB === "all") { TAB = "available"; renderTabs(); renderList(); } }); }
+let SUMMARY = "";
+function afterImport(r){
+  if (r) SUMMARY = "Collected " + r.total + " request" + (r.total === 1 ? "" : "s") + ": " + r.added + " new, " + r.seenBefore + " already seen (their flags are kept).";
+  TAB = "new"; renderTabs(); renderList(); checkAll();
+}
 
 // The bookmarklet opens this page with #import and waits for "ready"
 if (location.hash === "#import" && window.opener){
@@ -235,9 +245,9 @@ if (location.hash === "#import" && window.opener){
   window.addEventListener("message", e => {
     if (!e.data || e.data.type !== "rscvd-requests" || !/^https:\/\/app\.rscvd\.ifla\.org$/.test(e.origin)) return;
     clearInterval(ping);
-    importRequests(e.data.requests || [], !!e.data.complete);
+    const r = importRequests(e.data.requests || [], !!e.data.complete);
     history.replaceState(null, "", location.pathname);
-    afterImport();
+    afterImport(r);
   });
   setTimeout(() => clearInterval(ping), 30000);
 }
