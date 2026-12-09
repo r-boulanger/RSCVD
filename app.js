@@ -43,7 +43,7 @@ function cat(it){
   return ({ online:"available", free:"available", print:"print", check:"check", none:"unavailable" })[it.auto.status] || "check";
 }
 const CATS = [
-  ["available", "Likely available"], ["print", "Print only"], ["check", "Needs a look"],
+  ["pdf", "PDF found"], ["available", "Likely available"], ["print", "Print only"], ["check", "Needs a look"],
   ["unavailable", "Not available"], ["supplied", "Supplied"], ["all", "All"]
 ];
 const BADGE = { available:"Likely available", print:"Print only", check:"Needs a look", unavailable:"Not available", supplied:"Supplied", pending:"Checking…" };
@@ -76,6 +76,81 @@ async function checkAll(force){
   const worker = async () => { while (queue.length){ const tn = queue.shift(); await checkOne(tn); DONE++; save(); if (DONE % 5 === 0 || !queue.length){ renderTabs(); renderList(); } if (tn === SEL) renderDetail(); } };
   await Promise.all([worker(), worker(), worker(), worker()]);
   RUNNING = false; save(); renderTabs(); renderList();
+  fetchAll();
+}
+
+/* ---------------------------------------------------------------
+   Automatic PDF fetching, through the PDF helper extension
+   (extension/ in this repo). Web pages can't download from
+   publishers' sites; the extension does it as this browser, with
+   its Bowdoin access. Found PDFs are kept in this browser until saved.
+   --------------------------------------------------------------- */
+const EXT_ID = "pfmammaijjbbecpinikdffifaenpbkam";
+let HELPER = null, FETCHING = false, FDONE = 0, FTODO = 0;
+const hasPdf = it => it.pdf && it.pdf.status === "found" && it.flag !== "supplied" && it.flag !== "unavailable";
+function helperCall(msg){
+  return new Promise(ok => {
+    try {
+      if (!(window.chrome && chrome.runtime && chrome.runtime.sendMessage)) return ok(null);
+      chrome.runtime.sendMessage(EXT_ID, msg, r => { if (chrome.runtime.lastError) ok(null); else ok(r); });
+    } catch(e){ ok(null); }
+  });
+}
+async function detectHelper(){ const r = await helperCall({ type:"ping" }); HELPER = r && r.ok ? r.version : null; return HELPER; }
+
+async function oaUrlsFor(it){
+  const q = enrich(it.req, it.auto && it.auto.epmc), out = [];
+  const e = it.auto && it.auto.epmc;
+  if (e && e.oa && e.pdf) out.push(e.pdf);
+  if (q.doi){
+    try {
+      const w = await (await fetch("https://api.openalex.org/works/doi:" + encodeURIComponent(q.doi) + (cfg.email ? "?mailto=" + encodeURIComponent(cfg.email) : ""))).json();
+      for (const loc of [w.best_oa_location, ...(w.locations || [])]) if (loc && loc.is_oa){
+        if (q.pubverRequired && loc.version && loc.version !== "publishedVersion") continue;
+        if (loc.pdf_url) out.push(loc.pdf_url);
+      }
+    } catch(err){}
+    if (cfg.email) try { const u = await SOURCES.unpaywall(q.doi); if (u && u.url && !(q.pubverRequired && u.version && u.version !== "publishedVersion")) out.push(u.url); } catch(err){}
+  }
+  return [...new Set(out)].slice(0, 4);
+}
+
+async function fetchOne(tn){
+  const it = Q.items[tn]; if (!it) return;
+  const q = enrich(it.req, it.auto && it.auto.epmc);
+  const oaUrls = await oaUrlsFor(it);
+  const almaLinks = ((it.auto && it.auto.online) || []).filter(o => o.url).map(o => ({ name:o.name, url:o.url }));
+  let r = null;
+  if (HELPER) r = await helperCall({ type:"fetchPdf", tn, doi:q.doi || "", oaUrls, almaLinks });
+  else {
+    // Without the helper only a few free sites (like arXiv) let a web page download from them
+    for (const u of oaUrls){
+      try { const resp = await fetch(u); const buf = await resp.arrayBuffer(); const head = String.fromCharCode(...new Uint8Array(buf.slice(0, 5)));
+            if (head === "%PDF-" && buf.byteLength > 20000){ r = { ok:true, buf, size:buf.byteLength, host:new URL(resp.url).host, source:"free copy" }; break; } } catch(e){}
+    }
+    if (!r) r = { ok:false, reason:"The PDF helper isn't installed, so only a few free sites can be downloaded from here.", landing:q.doi ? "https://doi.org/" + q.doi : "" };
+  }
+  if (!r) r = { ok:false, reason:"The PDF helper didn't answer." };
+  if (r.ok){
+    const buf = r.buf || Uint8Array.from(atob(r.base64), c => c.charCodeAt(0)).buffer;
+    await pdfPut(tn, { buf, source:r.source, host:r.host, finalUrl:r.finalUrl || "" });
+    it.pdf = { status:"found", source:r.source, host:r.host, size:buf.byteLength, at:new Date().toISOString() };
+  } else {
+    it.pdf = { status:"failed", reason:r.reason, landing:r.landing || "", botUrl:r.botUrl || "", at:new Date().toISOString(), helper:!!HELPER };
+  }
+  save();
+}
+async function fetchAll(force){
+  if (FETCHING || RUNNING) return;
+  await detectHelper();
+  const tns = Q.order.filter(tn => { const it = Q.items[tn]; return it && !it.gone && cat(it) === "available" && !it.saved &&
+    (force ? !hasPdf(it) : (!it.pdf || (it.pdf.status === "failed" && !it.pdf.helper && HELPER))); });
+  if (!tns.length) return;
+  FETCHING = true; FDONE = 0; FTODO = tns.length; renderTabs();
+  const queue = tns.slice();
+  const worker = async () => { while (queue.length){ const tn = queue.shift(); try { await fetchOne(tn); } catch(e){} FDONE++; renderTabs(); if (FDONE % 3 === 0 || !queue.length) renderList(); if (tn === SEL) renderDetail(); } };
+  await Promise.all([worker(), worker()]);
+  FETCHING = false; renderTabs(); renderList();
 }
 
 /* ---------------------------------------------------------------
@@ -86,8 +161,9 @@ function renderTabs(){
   const v = visible(), n = {};
   for (const it of v){ const c = cat(it); n[c] = (n[c] || 0) + 1; }
   n.all = v.length;
+  n.pdf = v.filter(hasPdf).length;
   $("tabs").innerHTML = CATS.map(([k, label]) => '<button data-tab="' + k + '" class="' + (TAB === k ? "on" : "") + '">' + label + '<span class="n">' + (n[k] || 0) + "</span></button>").join("") +
-    '<span class="grow"></span><span class="prog">' + (RUNNING ? "Checking Bowdoin's access… " + DONE + " of " + TODO : Q.importedAt ? "Collected " + new Date(Q.importedAt).toLocaleString([], { month:"short", day:"numeric", hour:"numeric", minute:"2-digit" }) : "") + "</span>";
+    '<span class="grow"></span><span class="prog">' + (RUNNING ? "Checking Bowdoin's access… " + DONE + " of " + TODO : FETCHING ? "Fetching PDFs… " + FDONE + " of " + FTODO : Q.importedAt ? "Collected " + new Date(Q.importedAt).toLocaleString([], { month:"short", day:"numeric", hour:"numeric", minute:"2-digit" }) : "") + "</span>";
   $("tabs").querySelectorAll("button[data-tab]").forEach(b => b.onclick = () => { TAB = b.dataset.tab; renderTabs(); renderList(); });
 }
 
@@ -97,7 +173,7 @@ function renderList(){
   const v = visible();
   if (!v.length){ pane.innerHTML = setupHTML(); wireSetup(); return; }
   const f = FILTER.toLowerCase();
-  const rows = v.filter(it => (TAB === "all" || cat(it) === TAB || (TAB === "unavailable" && cat(it) === "pending" && false)))
+  const rows = v.filter(it => TAB === "all" || (TAB === "pdf" ? hasPdf(it) : cat(it) === TAB))
                .filter(it => !f || JSON.stringify(it.req).toLowerCase().includes(f));
   let h = '<div class="tools"><input type="search" id="q" placeholder="Search requests" value="' + esc(FILTER) + '">' +
           '<button id="btnRecheck" title="Run the automatic check again for every request">Re-check all</button></div>';
@@ -107,7 +183,7 @@ function renderList(){
     const why = it.flag ? "Marked by staff" + (it.note ? ": " + esc(it.note) : "") : it.auto ? esc((it.auto.reasons || [])[0] || "") : "";
     h += '<div class="item' + (q.tn === SEL ? " sel" : "") + '" data-tn="' + esc(q.tn) + '">' +
          '<div><span class="tn">' + esc(q.tn) + '</span> <span class="lib">· ' + esc(q.lib || "") + (q.year ? " · " + esc(q.year) : "") + "</span></div>" +
-         '<span class="badge s-' + c + '">' + BADGE[c] + (it.saved ? " · PDF saved" : "") + "</span>" +
+         '<span class="badge s-' + c + '">' + BADGE[c] + (it.saved ? " · PDF saved" : hasPdf(it) ? " · PDF found" : "") + "</span>" +
          '<div class="ti">' + itemTitle(q) + "</div>" + (why ? '<div class="why">' + why + "</div>" : "") + "</div>";
   }
   pane.innerHTML = h;
@@ -265,7 +341,9 @@ function citeHTML(){
    PDF: drop, check, preview, save as TN.pdf
    --------------------------------------------------------------- */
 const canPickFolder = "showDirectoryPicker" in window;
-const DB = () => new Promise((ok, no) => { const r = indexedDB.open("rscvd-review", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const DB = () => new Promise((ok, no) => { const r = indexedDB.open("rscvd-review", 2); r.onupgradeneeded = () => { for (const s of ["kv", "pdfs"]) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+async function pdfPut(tn, v){ const db = await DB(); return new Promise(ok => { const t = db.transaction("pdfs", "readwrite"); t.objectStore("pdfs").put(v, tn); t.oncomplete = ok; t.onerror = ok; }); }
+async function pdfGet(tn){ const db = await DB(); return new Promise(ok => { const r = db.transaction("pdfs").objectStore("pdfs").get(tn); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); }); }
 async function kvGet(k){ const db = await DB(); return new Promise(ok => { const r = db.transaction("kv").objectStore("kv").get(k); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); }); }
 async function kvSet(k, v){ const db = await DB(); return new Promise(ok => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = ok; t.onerror = ok; }); }
 async function folder(ask){
@@ -278,19 +356,32 @@ async function folder(ask){
 function renderPdf(){
   const box = $("pdfSec"); if (!box) return;
   const tn = SEL;
+  const it = Q.items[tn];
   if (!PDF){
-    box.innerHTML = '<div id="drop">Drop the complete PDF here, or <a href="#" id="pick">choose a file</a>.<br><span class="muted">Download it from Bowdoin\'s access first. It\'s checked and shown here before you save it.</span><input type="file" id="file" accept=".pdf,application/pdf" hidden></div>';
+    const f = it && it.pdf;
+    if (f && f.status === "found"){
+      box.innerHTML = '<p class="muted">Loading the PDF fetched from ' + esc(f.host || "") + "…</p>";
+      pdfGet(tn).then(v => { if (SEL !== tn) return; if (v && v.buf) loadPdf(new Blob([v.buf], { type:"application/pdf" }), tn + ".pdf", "Fetched automatically from " + (v.host || "") + (v.source ? " (" + v.source + ")" : "")); else { it.pdf = null; save(); renderPdf(); } });
+      return;
+    }
+    let h = "";
+    if (f && f.status === "failed") h += '<div style="margin-bottom:8px">' + checkList([["warn", "Couldn't fetch it automatically: " + esc(f.reason || "")]]) +
+      ((f.botUrl || f.landing) ? '<div class="links" style="margin-top:6px">' + (f.botUrl ? '<a target="_blank" rel="noopener" href="' + esc(f.botUrl) + '">Open the PDF in a browser tab</a>' : "") + (f.landing ? '<a target="_blank" rel="noopener" href="' + esc(f.landing) + '">Open the publisher\'s page</a>' : "") + "</div>" : "") + "</div>";
+    if (!HELPER) h += '<p class="muted">Install the PDF helper (Settings) so PDFs are fetched automatically.</p>';
+    h += '<div style="margin-bottom:8px"><button id="btnFetch">' + (f ? "Try fetching again" : "Fetch the PDF") + '</button> <span class="muted" id="fetchMsg"></span></div>';
+    box.innerHTML = h + '<div id="drop">Or drop the complete PDF here, or <a href="#" id="pick">choose a file</a>.<br><span class="muted">It\'s checked and shown here before you save it.</span><input type="file" id="file" accept=".pdf,application/pdf" hidden></div>';
     $("pick").onclick = e => { e.preventDefault(); $("file").click(); };
-    $("file").onchange = e => { const f = e.target.files[0]; if (f) loadPdf(f, f.name); };
+    $("file").onchange = e => { const fl = e.target.files[0]; if (fl) loadPdf(fl, fl.name); };
+    $("btnFetch").onclick = async () => { const b = $("btnFetch"); b.disabled = true; $("fetchMsg").textContent = "Fetching…"; await detectHelper(); await fetchOne(tn); renderTabs(); renderList(); if (SEL === tn) renderPdf(); };
     return;
   }
   const checks = pdfChecks(), bad = checks.some(c => c[0] === "bad");
-  box.innerHTML = '<div class="muted" style="margin-bottom:6px"><strong>' + esc(PDF.name) + "</strong> · " + (PDF.pages ? PDF.pages + " pages · " : "") + (PDF.blob.size / 1048576).toFixed(1) + ' MB · <a href="#" id="pdfX">remove</a></div>' +
+  box.innerHTML = (PDF.note ? '<div class="m-ok" style="margin-bottom:4px">✓ ' + esc(PDF.note) + "</div>" : "") + '<div class="muted" style="margin-bottom:6px"><strong>' + esc(PDF.name) + "</strong> · " + (PDF.pages ? PDF.pages + " pages · " : "") + (PDF.blob.size / 1048576).toFixed(1) + ' MB · <a href="#" id="pdfX">remove</a></div>' +
     checkList(checks) +
     '<div style="margin:10px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="primary" id="btnSave">' + (bad ? "Save anyway as " : "Looks complete: save as ") + esc(tn) + '.pdf</button><span class="muted" id="saveMsg"></span></div>' +
     '<iframe id="viewer" title="PDF preview"></iframe>';
   const v = $("viewer"); v.src = PDF.url; v.style.display = "block";
-  $("pdfX").onclick = e => { e.preventDefault(); URL.revokeObjectURL(PDF.url); PDF = null; renderPdf(); };
+  $("pdfX").onclick = e => { e.preventDefault(); URL.revokeObjectURL(PDF.url); PDF = null; if (it && it.pdf && it.pdf.status === "found"){ it.pdf = { status:"failed", reason:"the fetched PDF was removed", at:new Date().toISOString(), helper:true }; save(); renderTabs(); renderList(); } renderPdf(); };
   $("btnSave").onclick = () => savePdf(tn + ".pdf");
   if (canPickFolder) folder(false).then(f => { const m = $("saveMsg"); if (m && !m.textContent) m.textContent = f ? "Saves into " + f.name : "You'll pick the RSCVD PDFs folder the first time."; }).catch(() => {});
   else $("saveMsg").textContent = "Your browser will download it as " + tn + ".pdf (use Chrome or Edge to save straight into a folder).";
@@ -300,9 +391,9 @@ document.addEventListener("dragover", e => { e.preventDefault(); const d = $("dr
 document.addEventListener("dragleave", e => { const d = $("drop"); if (d && e.target === d) d.classList.remove("over"); });
 document.addEventListener("drop", e => { e.preventDefault(); if (!SEL) return; const f = [...(e.dataTransfer?.files || [])].find(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)); if (f) loadPdf(f, f.name); });
 
-async function loadPdf(blob, name){
+async function loadPdf(blob, name, note){
   const tn = SEL;
-  PDF = { blob, name, url:URL.createObjectURL(new Blob([blob], { type:"application/pdf" })), pages:null, text:"", error:"" };
+  PDF = { blob, name, note:note || "", url:URL.createObjectURL(new Blob([blob], { type:"application/pdf" })), pages:null, text:"", error:"" };
   renderPdf();
   try {
     if (!window.pdfjsLib) throw new Error("the PDF reader didn't load");
@@ -366,10 +457,17 @@ async function renderFolderRow(){
   row.innerHTML = (f ? "<strong>" + esc(f.name) + "</strong> · " : "") + '<a href="#" id="chgFolder">' + (f ? "change" : "choose a folder") + "</a>";
   $("chgFolder").onclick = async e => { e.preventDefault(); await kvSet("folder", null); try { await folder(true); } catch(err){} renderFolderRow(); };
 }
-$("btnSettings").onclick = () => { const s = $("settings"); s.hidden = !s.hidden; $("setEmail").value = cfg.email; renderFolderRow(); };
+async function renderHelperRow(){
+  const v = await detectHelper();
+  $("helperRow").innerHTML = v ? '<span class="m-ok">✓ Installed (version ' + esc(v) + ")</span>" + ' · <a href="#" id="fetchAllBtn">fetch PDFs for every likely-available request</a>'
+    : 'Not installed in this browser. <a href="install-helper.html" target="_blank" rel="noopener">How to install it</a> (Chrome or Edge, about a minute).';
+  const b = $("fetchAllBtn"); if (b) b.onclick = e => { e.preventDefault(); $("settings").hidden = true; fetchAll(true); };
+}
+$("btnSettings").onclick = () => { const s = $("settings"); s.hidden = !s.hidden; $("setEmail").value = cfg.email; renderFolderRow(); renderHelperRow(); };
 $("setClose").onclick = () => $("settings").hidden = true;
 $("setSave").onclick = () => { cfg.email = $("setEmail").value.trim(); localStorage.setItem("rscvd-email", cfg.email); $("settings").hidden = true; };
 $("setReset").onclick = () => { if (confirm("Forget all " + Q.order.length + " requests and their flags in this browser?")){ Q = { items:{}, order:[] }; save(); SEL = null; renderTabs(); renderList(); renderDetail(); $("settings").hidden = true; } };
 $("btnSetup").onclick = () => { SEL = null; $("listPane").innerHTML = setupHTML(); wireSetup(); renderDetail(); };
 
-renderTabs(); renderList(); checkAll();
+renderTabs(); renderList();
+detectHelper().then(() => { renderTabs(); checkAll().then(() => fetchAll()); });

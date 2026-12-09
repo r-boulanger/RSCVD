@@ -106,6 +106,8 @@
   <strong>Settings</strong> <span class="muted">(saved in this browser)</span>
   <p class="muted" style="margin:8px 0 4px">Staff email, sent to Unpaywall and Crossref for the open-access check</p>
   <input id="setEmail" type="email" placeholder="ill@bowdoin.edu">
+  <p class="muted" style="margin:10px 0 4px">PDF helper (fetches PDFs automatically)</p>
+  <div id="helperRow" class="muted"></div>
   <p class="muted" style="margin:10px 0 4px">Folder for RSCVD PDFs (saved as TN.pdf)</p>
   <div id="folderRow" class="muted"></div>
   <div style="margin-top:12px;display:flex;gap:8px"><button class="primary" id="setSave">Save</button><button id="setClose">Close</button>
@@ -129,9 +131,9 @@ const cfg = {
 };
 const RULES = { primaryNetwork:"RSCVD", consortium:"CBB", urgentDays:7, copyrightYears:5, copyrightLimit:5, publicDomainBefore:1930 };
 </script>
-<script src="citecheck.js?v=202612082106"></script>
-<script src="rscvd.js?v=202612082106"></script>
+<script src="citecheck.js?v=202612091815"></script>
+<script src="rscvd.js?v=202612091815"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="app.js?v=202612082106"></script>
+<script src="app.js?v=202612091815"></script>
 </body>
 </html>

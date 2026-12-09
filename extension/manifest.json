@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "RSCVD Lending Review: PDF helper",
+  "version": "1.0.0",
+  "description": "Lets Lending Review (r-boulanger.github.io/RSCVD) download PDFs through this browser's Bowdoin access.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAruPQK2wJmgEC1ZAFAr1SuZ+/oL7SWiE7adnLk/YZAfj+9jVEDgX3IcBBQfykNoFo5P0ZAH8Gza34YiDUKOI7UG8tyv4NtA0fxLFcn0QfWiyNISZdVhNaSaaGj+kagMlY7EQeJpjG0mgnQ84v9a1BAeUjZ4ei7jO7TLbL7B2JlSnK+reZvcFq/RYpPgciRqzu01df9KTemmQomsQaIlc28dQERFUG3MmgtqBcOg4E7GAUekB/6Nd6PzdAe/Q/5mU4A6Xb2jTGdfGYt3plmmujWuSfcDKdZFj/xltQtLUArIQeauXdYoeYqYviUMM/QsfAqe0gC3qmoG8UkSKI2xWEhQIDAQAB",
+  "permissions": [],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "externally_connectable": {
+    "matches": [
+      "https://r-boulanger.github.io/*"
+    ]
+  },
+  "icons": {
+    "128": "icon128.png"
+  }
+}

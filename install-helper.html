@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install the PDF helper · RSCVD Lending Review</title>
+<link rel="icon" href="logo.png">
+<link href="https://fonts.googleapis.com/css?family=Archivo:400,500,700&display=swap" rel="stylesheet">
+<style>
+  body{margin:0;background:#f7f7f7;color:#3b3d40;font:16px/1.6 Archivo,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .top{background:#fff;border-bottom:1px solid #e3e6e8;display:flex;align-items:center;gap:16px;padding:8px 24px}
+  .top img{height:44px} .top h1{margin:0;font-size:20px;color:#00492c}
+  .libbar{background:#00492c;color:#fff;text-align:center;font-weight:700;font-size:15px;padding:3px}
+  main{max-width:760px;margin:24px auto;padding:0 20px}
+  .card{background:#fff;border:1px solid #e3e6e8;border-radius:10px;padding:18px 22px;margin-bottom:16px}
+  h2{color:#00492c;font-size:18px;margin:0 0 8px}
+  ol li{margin:8px 0}
+  code{background:#eef5f0;padding:1px 6px;border-radius:4px}
+  .btn{display:inline-block;background:#00492c;color:#fff;text-decoration:none;padding:8px 16px;border-radius:6px;font-weight:500}
+  .muted{color:#6b7280;font-size:14px}
+</style>
+</head>
+<body>
+<div class="top"><img src="logo.png" alt="RSCVD app"><h1>Lending Review</h1></div>
+<div class="libbar">Bowdoin College Library</div>
+<main>
+  <div class="card">
+    <h2>Install the PDF helper (Chrome or Edge)</h2>
+    <p>Web pages aren't allowed to download PDFs from publishers' sites. This small extension does it for Lending Review, as your browser, so it uses the same Bowdoin access you have (on campus, or signed in to the proxy). It only talks to Lending Review, and only downloads PDFs for the requests in your queue.</p>
+    <ol>
+      <li><a class="btn" href="RSCVD-PDF-helper.zip">Download the PDF helper</a></li>
+      <li>Unzip it (double-click on a Mac; right-click → <em>Extract All</em> on Windows) and move the <code>RSCVD-PDF-helper</code> folder somewhere it can stay, like Documents. The browser keeps using that folder.</li>
+      <li>Open a new tab and type <code>chrome://extensions</code> (in Edge: <code>edge://extensions</code>).</li>
+      <li>Turn on <strong>Developer mode</strong> (top right in Chrome, left side in Edge).</li>
+      <li>Click <strong>Load unpacked</strong> and choose the <code>RSCVD-PDF-helper</code> folder.</li>
+      <li>Reload <a href="./">Lending Review</a>. Settings should say <em>PDF helper: Installed</em>, and PDFs start downloading for every <em>Likely available</em> request.</li>
+    </ol>
+    <p class="muted">Updating: download the new zip, replace the folder's contents, then click the reload arrow on the helper's card in the extensions page.</p>
+  </div>
+  <div class="card">
+    <h2>What it does with PDFs</h2>
+    <p>For each request Bowdoin likely has, it tries Bowdoin's own access links first (from Alma), then free copies, then the publisher's page for the DOI. Found PDFs are kept in Lending Review (in this browser) for you to check, and are saved as <code>TN.pdf</code> only when you click Save. Nothing is sent to RSCVD.</p>
+    <p class="muted">Safari isn't supported: Safari extensions have to be built and signed through Apple. In Safari, Lending Review still works; you download PDFs yourself and drop them in.</p>
+  </div>
+</main>
+</body>
+</html>
