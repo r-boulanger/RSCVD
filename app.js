@@ -621,7 +621,7 @@ async function renderFolderRow(){
 async function renderHelperRow(){
   const v = await detectHelper();
   $("helperRow").innerHTML = v ? '<span class="m-ok">✓ Installed (version ' + esc(v) + ")</span>" + ' · <a href="#" id="fetchAllBtn">fetch PDFs for every likely-available request</a>'
-      + (PANEL_ALL ? "" : '<br><strong>Update available:</strong> version 1.1 shows every site inside the viewer panel. <a href="install-helper.html" target="_blank" rel="noopener">How to update</a>.')
+      + (PANEL_ALL && !/^1\.[0-2]\./.test(v) ? "" : '<br><strong>Update available:</strong> version 1.3 shows every site inside the viewer panel, including links Primo opens in new tabs. <a href="install-helper.html" target="_blank" rel="noopener">How to update</a>.')
     : 'Not installed in this browser. <a href="install-helper.html" target="_blank" rel="noopener">How to install it</a> (Chrome or Edge, about a minute).';
   const b = $("fetchAllBtn"); if (b) b.onclick = e => { e.preventDefault(); $("settings").hidden = true; fetchAll(true); };
 }
@@ -651,6 +651,8 @@ const OUTSIDE = /(^|\.)rscvd\.ifla\.org$/i;
 function openViewer(url, label){
   $("vFrame").src = url; $("vAddr").textContent = url; $("vTitle").textContent = label || "";
   $("viewer-pane").hidden = false; $("viewer-pane").dataset.url = url;
+  const h = $("vHint");
+  if (h) h.innerHTML = PANEL_ALL && !/^1\.[0-2]\./.test(HELPER || "") ? "" : '<a href="install-helper.html" target="_blank" rel="noopener">' + (HELPER ? "Update" : "Install") + " the PDF helper</a> so links stay in this panel";
 }
 function openSideWindow(url){
   const w = Math.max(700, Math.round(screen.availWidth * 0.5)), h = screen.availHeight;
@@ -669,6 +671,17 @@ $("vFwd").onclick = () => panelSay("forward");
 $("vClose").onclick = () => { $("viewer-pane").hidden = true; $("vFrame").src = "about:blank"; };
 $("vWin").onclick = () => { const u = $("viewer-pane").dataset.url; $("vClose").click(); openSideWindow(u); };
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("viewer-pane").hidden) $("vClose").click(); });
+function inPanelFrame(w){   // is w the panel's page or a frame inside it?
+  const p = $("vFrame").contentWindow;
+  for (let i = 0; w && i < 8; i++){ if (w === p) return true; if (w === w.parent) return false; w = w.parent; }
+  return false;
+}
+window.addEventListener("message", e => {   // a page nested inside the panel asks to open a link in the panel
+  if (!e.data || e.data.rscvdPanel !== "go" || !inPanelFrame(e.source)) return;
+  const u = String(e.data.url || ""); if (!/^https?:/i.test(u)) return;
+  let host = ""; try { host = new URL(u).host; } catch(err){}
+  if (OUTSIDE.test(host)) openSideWindow(u); else { $("vFrame").src = u; $("vAddr").textContent = u; $("viewer-pane").dataset.url = u; }
+});
 window.addEventListener("message", e => {   // the helper tells us where the panel has gone
   if (!e.data || e.data.rscvdPanel !== "at" || e.source !== $("vFrame").contentWindow) return;
   const u = String(e.data.url || ""); if (!/^https?:/.test(u)) return;
