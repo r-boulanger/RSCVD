@@ -101,7 +101,8 @@ function helperCall(msg){
     } catch(e){ ok(null); }
   });
 }
-async function detectHelper(){ const r = await helperCall({ type:"ping" }); HELPER = r && r.ok ? r.version : null; return HELPER; }
+let PANEL_ALL = false;   // helper 1.1+ lets any site show in the viewer panel
+async function detectHelper(){ const r = await helperCall({ type:"ping" }); HELPER = r && r.ok ? r.version : null; PANEL_ALL = !!(r && r.panel); return HELPER; }
 
 async function oaUrlsFor(it){
   const q = enrich(it.req, it.auto && it.auto.epmc), out = [];
@@ -470,6 +471,7 @@ async function renderFolderRow(){
 async function renderHelperRow(){
   const v = await detectHelper();
   $("helperRow").innerHTML = v ? '<span class="m-ok">✓ Installed (version ' + esc(v) + ")</span>" + ' · <a href="#" id="fetchAllBtn">fetch PDFs for every likely-available request</a>'
+      + (PANEL_ALL ? "" : '<br><strong>Update available:</strong> version 1.1 shows every site inside the viewer panel. <a href="install-helper.html" target="_blank" rel="noopener">How to update</a>.')
     : 'Not installed in this browser. <a href="install-helper.html" target="_blank" rel="noopener">How to install it</a> (Chrome or Edge, about a minute).';
   const b = $("fetchAllBtn"); if (b) b.onclick = e => { e.preventDefault(); $("settings").hidden = true; fetchAll(true); };
 }
@@ -483,14 +485,16 @@ renderTabs(); renderList();
 detectHelper().then(() => { renderTabs(); checkAll().then(() => fetchAll()); });
 
 /* ---------------------------------------------------------------
-   In-app viewer. Primo lets itself be shown inside another page, so
-   Primo links open in a panel here. Publishers, Alma access links and
-   RSCVD refuse that (or lose your sign-in), so they open in one reused
-   window beside this one instead of piling up tabs.
+   In-app viewer. Primo lets itself be shown inside another page. With the
+   PDF helper (1.1+) installed, every site does, and every link clicked inside
+   the panel stays in the panel. Without the helper, other sites open in one
+   reused window beside this one. RSCVD always opens outside, because inside
+   the panel it would not keep your sign-in.
    --------------------------------------------------------------- */
 const FRAMEABLE = /(^|\.)primo\.exlibrisgroup\.com$/i;
+const OUTSIDE = /(^|\.)rscvd\.ifla\.org$/i;
 function openViewer(url, label){
-  $("vFrame").src = url; $("vAddr").textContent = url; $("vTitle").textContent = label || "Primo";
+  $("vFrame").src = url; $("vAddr").textContent = url; $("vTitle").textContent = label || "";
   $("viewer-pane").hidden = false; $("viewer-pane").dataset.url = url;
 }
 function openSideWindow(url){
@@ -499,14 +503,27 @@ function openSideWindow(url){
   const win = window.open(url, "rscvd-viewer", "popup,width=" + w + ",height=" + h + ",left=" + left + ",top=" + top);
   if (win) win.focus(); else window.open(url, "_blank");
 }
+function inPanel(url){
+  let host = ""; try { host = new URL(url).host; } catch(err){ return false; }
+  if (OUTSIDE.test(host)) return false;
+  return PANEL_ALL || FRAMEABLE.test(host);
+}
+const panelSay = what => { try { $("vFrame").contentWindow.postMessage({ rscvdPanel:what }, "*"); } catch(e){} };
+$("vBack").onclick = () => panelSay("back");
+$("vFwd").onclick = () => panelSay("forward");
 $("vClose").onclick = () => { $("viewer-pane").hidden = true; $("vFrame").src = "about:blank"; };
 $("vWin").onclick = () => { const u = $("viewer-pane").dataset.url; $("vClose").click(); openSideWindow(u); };
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("viewer-pane").hidden) $("vClose").click(); });
+window.addEventListener("message", e => {   // the helper tells us where the panel has gone
+  if (!e.data || e.data.rscvdPanel !== "at" || e.source !== $("vFrame").contentWindow) return;
+  const u = String(e.data.url || ""); if (!/^https?:/.test(u)) return;
+  $("vAddr").textContent = u; $("viewer-pane").dataset.url = u;
+  if (e.data.title) $("vTitle").textContent = String(e.data.title).slice(0, 60);
+});
 document.addEventListener("click", e => {
-  const a = e.target.closest && e.target.closest("#detailPane a[href^='http'], #listPane a[href^='http']");
+  const a = e.target.closest && e.target.closest("#detailPane a[href^='http'], #listPane a[href^='http'], #viewer-pane a[href^='http']");
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;   // Cmd/Ctrl-click still opens a normal tab
   e.preventDefault();
-  let host = ""; try { host = new URL(a.href).host; } catch(err){}
-  if (FRAMEABLE.test(host)) openViewer(a.href, a.textContent.trim() || "Primo");
+  if (inPanel(a.href)) openViewer(a.href, a.textContent.trim().slice(0, 60));
   else openSideWindow(a.href);
 });
