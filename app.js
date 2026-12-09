@@ -43,6 +43,7 @@ function cat(it){
   if (it.flag === "supplied") return "supplied";
   if (it.flag === "unavailable") return "unavailable";
   if (it.flag === "available") return "available";
+  if (it.pdf && it.pdf.status === "whole") return "check";   // a whole ebook came back for a chapter request
   if (!it.auto) return "pending";
   if (it.auto.error) return "check";
   return ({ online:"available", free:"available", print:"print", check:"check", none:"unavailable" })[it.auto.status] || "check";
@@ -126,8 +127,14 @@ async function fetchOne(tn){
   const q = enrich(it.req, it.auto && it.auto.epmc);
   const oaUrls = await oaUrlsFor(it);
   const almaLinks = ((it.auto && it.auto.online) || []).filter(o => o.url).map(o => ({ name:o.name, url:o.url }));
+  // A chapter: look up the chapter's own DOI and pages, and try the chapter's page first
+  let doi = q.doi || "", chapterFirst = false;
+  if (q.kind === "chapter"){
+    if (!it.chapter) try { it.chapter = (await chapterMeta(q)) || {}; } catch(e){ it.chapter = {}; }
+    if (it.chapter.doi){ doi = it.chapter.doi; chapterFirst = true; }
+  }
   let r = null;
-  if (HELPER) r = await helperCall({ type:"fetchPdf", tn, doi:q.doi || "", oaUrls, almaLinks });
+  if (HELPER) r = await helperCall({ type:"fetchPdf", tn, doi, oaUrls, almaLinks, chapterFirst });
   else {
     // Without the helper only a few free sites (like arXiv) let a web page download from them
     for (const u of oaUrls){
@@ -139,12 +146,47 @@ async function fetchOne(tn){
   if (!r) r = { ok:false, reason:"The PDF helper didn't answer." };
   if (r.ok){
     const buf = r.buf || Uint8Array.from(atob(r.base64), c => c.charCodeAt(0)).buffer;
-    await pdfPut(tn, { buf, source:r.source, host:r.host, finalUrl:r.finalUrl || "" });
     it.pdf = { status:"found", source:r.source, host:r.host, size:buf.byteLength, at:new Date().toISOString() };
+    await storeFetched(tn, it, q, { buf, source:r.source, host:r.host, finalUrl:r.finalUrl || "" });
   } else {
     it.pdf = { status:"failed", reason:r.reason, landing:r.landing || "", botUrl:r.botUrl || "", at:new Date().toISOString(), helper:!!HELPER };
   }
   save();
+}
+/* Store a fetched PDF. For a chapter request, a whole-book PDF is cut down to the
+   chapter when chapter.js can find it confidently; otherwise it's kept whole and the
+   request goes to "Needs a look" with a suggested range to cut by hand. */
+async function storeFetched(tn, it, q, rec){
+  if (q.kind === "chapter" && q.atitle){
+    it.pdf.chk = 1;
+    let c = null;
+    try { c = await cutChapter(rec.buf, q, q.pages || (it.chapter && it.chapter.pages) || ""); }
+    catch(e){ c = { ok:false, total:null, suggest:null, why:"The chapter check couldn't read this PDF (" + e.message + "). Check that it's only the chapter." }; }
+    if (c && c.ok){
+      await pdfPut(tn, { ...rec, buf:c.buf, full:rec.buf });
+      it.pdf.cut = { from:c.from, to:c.to, total:c.total, how:c.how }; it.pdf.size = c.buf.byteLength;
+      return;
+    }
+    if (c){
+      await pdfPut(tn, { ...rec, full:rec.buf });
+      Object.assign(it.pdf, { status:"whole", why:c.why, suggest:c.suggest, total:c.total });
+      return;
+    }
+  }
+  await pdfPut(tn, rec);
+}
+/* PDFs fetched before the chapter check existed: check them once */
+async function recheckChapters(){
+  for (const tn of Q.order){
+    const it = Q.items[tn];
+    if (!it || !it.pdf || it.pdf.status !== "found" || it.pdf.chk || it.saved) continue;
+    const q = enrich(it.req, it.auto && it.auto.epmc);
+    if (q.kind !== "chapter" || !q.atitle){ continue; }
+    const v = await pdfGet(tn); if (!v || !v.buf) continue;
+    if (!it.chapter) try { it.chapter = (await chapterMeta(q)) || {}; } catch(e){ it.chapter = {}; }
+    await storeFetched(tn, it, q, v); save();
+  }
+  renderTabs(); renderList(); if (SEL) renderDetail();
 }
 async function fetchAll(force){
   if (FETCHING || RUNNING) return;
@@ -190,7 +232,7 @@ function renderList(){
     const why = it.flag ? "Marked by staff" + (it.note ? ": " + esc(it.note) : "") : it.auto ? esc((it.auto.reasons || [])[0] || "") : "";
     h += '<div class="item' + (q.tn === SEL ? " sel" : "") + '" data-tn="' + esc(q.tn) + '">' +
          '<div>' + (isNew(it) && TAB !== "new" ? '<span class="badge s-supplied" style="margin-right:6px">New</span>' : "") + '<span class="tn">' + esc(q.tn) + '</span> <span class="lib">· ' + esc(q.lib || "") + (q.year ? " · " + esc(q.year) : "") + "</span></div>" +
-         '<span class="badge s-' + c + '">' + BADGE[c] + (it.saved ? " · PDF saved" : hasPdf(it) ? " · PDF found" : "") + "</span>" +
+         '<span class="badge s-' + c + '">' + BADGE[c] + (it.saved ? " · PDF saved" : hasPdf(it) ? " · PDF found" + (it.pdf.cut ? " (chapter cut)" : "") : it.pdf && it.pdf.status === "whole" ? " · Whole book: cut the chapter" : "") + "</span>" +
          '<div class="ti">' + itemTitle(q) + "</div>" + (why ? '<div class="why">' + why + "</div>" : "") + "</div>";
   }
   pane.innerHTML = h;
@@ -370,9 +412,14 @@ function renderPdf(){
   const it = Q.items[tn];
   if (!PDF){
     const f = it && it.pdf;
-    if (f && f.status === "found"){
+    if (f && (f.status === "found" || f.status === "whole")){
       box.innerHTML = '<p class="muted">Loading the PDF fetched from ' + esc(f.host || "") + "…</p>";
-      pdfGet(tn).then(v => { if (SEL !== tn) return; if (v && v.buf) loadPdf(new Blob([v.buf], { type:"application/pdf" }), tn + ".pdf", "Fetched automatically from " + (v.host || "") + (v.source ? " (" + v.source + ")" : "")); else { it.pdf = null; save(); renderPdf(); } });
+      pdfGet(tn).then(v => { if (SEL !== tn) return;
+        if (!v || !v.buf){ it.pdf = null; save(); renderPdf(); return; }
+        const from = "Fetched automatically from " + (v.host || "") + (v.source ? " (" + v.source + ")" : "");
+        if (f.status === "whole") loadPdf(new Blob([v.full || v.buf], { type:"application/pdf" }), tn + ".pdf", "", f.why);
+        else loadPdf(new Blob([v.buf], { type:"application/pdf" }), tn + ".pdf", from + (!f.cut ? "" : f.cut.how === "hand" ? ". You kept PDF pages " + f.cut.from + "–" + f.cut.to + (f.cut.total ? " of " + f.cut.total : "") + " of the whole book." : ". The whole book came back, so only the chapter was kept: PDF pages " + f.cut.from + "–" + f.cut.to + " of " + f.cut.total + ", found by " + f.cut.how + "."));
+      });
       return;
     }
     let h = "";
@@ -387,13 +434,29 @@ function renderPdf(){
     return;
   }
   const checks = pdfChecks(), bad = checks.some(c => c[0] === "bad");
-  box.innerHTML = (PDF.note ? '<div class="m-ok" style="margin-bottom:4px">✓ ' + esc(PDF.note) + "</div>" : "") + '<div class="muted" style="margin-bottom:6px"><strong>' + esc(PDF.name) + "</strong> · " + (PDF.pages ? PDF.pages + " pages · " : "") + (PDF.blob.size / 1048576).toFixed(1) + ' MB · <a href="#" id="pdfX">remove</a></div>' +
+  const fp = it && it.pdf, showCut = fp && (fp.status === "whole" || fp.cut);
+  const sg = fp && (fp.status === "whole" ? fp.suggest : fp.cut) || {};
+  const cutBox = showCut ? '<div class="cutbox" style="margin:8px 0;padding:8px 10px;background:var(--mint);border-radius:6px">' +
+      (fp.status === "whole" ? "<strong>Cut out the chapter:</strong> " : "Cut a different range from the whole book: ") +
+      'keep PDF pages <input id="cutFrom" type="number" min="1" style="width:5em" value="' + (sg.from || "") + '"> to <input id="cutTo" type="number" min="1" style="width:5em" value="' + (sg.to || "") + '"> ' +
+      '<button id="btnCut">Cut</button> <span class="muted" id="cutMsg">' + (fp.status === "whole" ? "Use the page numbers in the PDF viewer below (PDF pages, not the book's printed numbers)." : "") + "</span></div>" : "";
+  box.innerHTML = (PDF.warn ? '<div class="m-bad" style="margin-bottom:4px">⚠ ' + esc(PDF.warn) + "</div>" : "") + (PDF.note ? '<div class="m-ok" style="margin-bottom:4px">✓ ' + esc(PDF.note) + "</div>" : "") + cutBox + '<div class="muted" style="margin-bottom:6px"><strong>' + esc(PDF.name) + "</strong> · " + (PDF.pages ? PDF.pages + " pages · " : "") + (PDF.blob.size / 1048576).toFixed(1) + ' MB · <a href="#" id="pdfX">remove</a></div>' +
     checkList(checks) +
     '<div style="margin:10px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="primary" id="btnSave">' + (bad ? "Save anyway as " : "Looks complete: save as ") + esc(tn) + '.pdf</button><span class="muted" id="saveMsg"></span></div>' +
     '<iframe id="viewer" title="PDF preview"></iframe>';
   const v = $("viewer"); v.src = PDF.url; v.style.display = "block";
   $("pdfX").onclick = e => { e.preventDefault(); URL.revokeObjectURL(PDF.url); PDF = null; if (it && it.pdf && it.pdf.status === "found"){ it.pdf = { status:"failed", reason:"the fetched PDF was removed", at:new Date().toISOString(), helper:true }; save(); renderTabs(); renderList(); } renderPdf(); };
   $("btnSave").onclick = () => savePdf(tn + ".pdf");
+  if ($("btnCut")) $("btnCut").onclick = async () => {
+    const a = +$("cutFrom").value, b = +$("cutTo").value; $("cutMsg").textContent = "Cutting…";
+    try {
+      const v = await pdfGet(tn); const full = v.full || v.buf;
+      const buf = await cutPages(full, a, b);
+      await pdfPut(tn, { ...v, buf, full });
+      it.pdf = { ...it.pdf, status:"found", cut:{ from:a, to:b, total:fp.total || (fp.cut && fp.cut.total) || null, how:"hand" }, size:buf.byteLength, why:undefined, suggest:undefined };
+      save(); URL.revokeObjectURL(PDF.url); PDF = null; renderTabs(); renderList(); renderPdf();
+    } catch(e){ $("cutMsg").textContent = e.message; }
+  };
   if (canPickFolder) folder(false).then(f => { const m = $("saveMsg"); if (m && !m.textContent) m.textContent = f ? "Saves into " + f.name : "You'll pick the RSCVD PDFs folder the first time."; }).catch(() => {});
   else $("saveMsg").textContent = "Your browser will download it as " + tn + ".pdf (use Chrome or Edge to save straight into a folder).";
 }
@@ -402,9 +465,9 @@ document.addEventListener("dragover", e => { e.preventDefault(); const d = $("dr
 document.addEventListener("dragleave", e => { const d = $("drop"); if (d && e.target === d) d.classList.remove("over"); });
 document.addEventListener("drop", e => { e.preventDefault(); if (!SEL) return; const f = [...(e.dataTransfer?.files || [])].find(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)); if (f) loadPdf(f, f.name); });
 
-async function loadPdf(blob, name, note){
+async function loadPdf(blob, name, note, warn){
   const tn = SEL;
-  PDF = { blob, name, note:note || "", url:URL.createObjectURL(new Blob([blob], { type:"application/pdf" })), pages:null, text:"", error:"" };
+  PDF = { blob, name, note:note || "", warn:warn || "", url:URL.createObjectURL(new Blob([blob], { type:"application/pdf" })), pages:null, text:"", error:"" };
   renderPdf();
   try {
     if (!window.pdfjsLib) throw new Error("the PDF reader didn't load");
@@ -482,7 +545,7 @@ $("setReset").onclick = () => { if (confirm("Forget all " + Q.order.length + " r
 $("btnSetup").onclick = () => { SEL = null; $("listPane").innerHTML = setupHTML(); wireSetup(); renderDetail(); };
 
 renderTabs(); renderList();
-detectHelper().then(() => { renderTabs(); checkAll().then(() => fetchAll()); });
+detectHelper().then(() => { renderTabs(); recheckChapters().catch(() => {}).then(() => checkAll()).then(() => fetchAll()); });
 
 /* ---------------------------------------------------------------
    In-app viewer. Primo lets itself be shown inside another page. With the

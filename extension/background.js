@@ -124,7 +124,7 @@ function toBase64(buf){
 }
 
 /* ---------- the routes ---------- */
-async function fetchPdf({ doi, oaUrls, almaLinks }){
+async function fetchPdf({ doi, oaUrls, almaLinks, chapterFirst }){
   doi = /^10\.\d+\//.test(doi || "") ? doi : "";
   const reasons = []; let botUrl = null; let landing = doi ? "https://doi.org/" + doi : ((almaLinks || [])[0] || {}).url || "";
 
@@ -167,6 +167,23 @@ async function fetchPdf({ doi, oaUrls, almaLinks }){
     return { why };
   }
 
+  // Routes 3 and 4: site rules for where the DOI points, then the DOI link and the publisher's page
+  async function viaDoi(){
+    if (!doi) return null;
+    let target = null;
+    try { const j = await (await get("https://doi.org/api/handles/" + doi + "?type=URL", "application/json")).json(); target = ((j.values || []).find(v => v.type === "URL") || {}).data?.value || null; } catch(e){}
+    const rules = target && (brillPdfUrls(target) || (degruyterPdfUrl(target, doi) ? [degruyterPdfUrl(target, doi)] : null));
+    for (const u of rules || []){ const a = await attempt(u, hostOf(target), "site"); if (a.result) return a.result; reasons.push(a.why); }
+    const t = await tryLink("https://doi.org/" + doi, "publisher", "doi");
+    if (t.result) return t.result;
+    reasons.push(t.why);
+    return null;
+  }
+
+  // A book chapter with its own DOI: the chapter's page usually offers just the chapter,
+  // while Bowdoin's ebook links often give the whole book. So try the chapter DOI first.
+  if (chapterFirst){ const r = await viaDoi(); if (r) return r; }
+
   // 1. Bowdoin's online access, in Alma's order
   for (const [i, a] of (almaLinks || []).entries()){
     const t = await tryLink(a.url, "Bowdoin: " + (a.name || hostOf(a.url)), "alma" + (i + 1));
@@ -180,16 +197,6 @@ async function fetchPdf({ doi, oaUrls, almaLinks }){
     reasons.push("free copy: " + t.why);
   }
   if (!doi) return { ok:false, reason:"No automatic download worked" + (reasons.length ? " (" + reasons.join("; ") + ")" : "") + ".", landing, botUrl };
-
-  // 3. Site rules for where the DOI points
-  let target = null;
-  try { const j = await (await get("https://doi.org/api/handles/" + doi + "?type=URL", "application/json")).json(); target = ((j.values || []).find(v => v.type === "URL") || {}).data?.value || null; } catch(e){}
-  const rules = target && (brillPdfUrls(target) || (degruyterPdfUrl(target, doi) ? [degruyterPdfUrl(target, doi)] : null));
-  for (const u of rules || []){ const a = await attempt(u, hostOf(target), "site"); if (a.result) return a.result; reasons.push(a.why); }
-
-  // 4. The DOI link and the publisher's article page
-  const t = await tryLink("https://doi.org/" + doi, "publisher", "doi");
-  if (t.result) return t.result;
-  reasons.push(t.why);
+  if (!chapterFirst){ const r = await viaDoi(); if (r) return r; }
   return { ok:false, reason:"No automatic download worked (" + reasons.filter(Boolean).join("; ") + ").", landing, botUrl };
 }
