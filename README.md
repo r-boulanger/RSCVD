@@ -19,7 +19,9 @@ A web page for working through RSCVD's **orphaned lending requests**: it collect
 - `rscvd.js`: request parsing, the resolver check and the bookmarklet.
 - `citecheck.js`: citation matching and Primo/OpenURL links, copied from [ILL-Addons](https://github.com/r-boulanger/ILL-Addons) `verify.html`.
 - `sample-requests.json`: a few real requests from 2026-12-08 to try it with.
-- `tests/test.js`: `node tests/test.js`.
+- `collect.js`: what the bookmark loads; built from `rscvd.js` with `node tools/build.js`.
+- `extension/`: the Chrome/Edge PDF helper (zipped as `RSCVD-PDF-helper.zip`).
+- `tests/`: `node tests/test.js` and `node tests/extension.test.js`.
 
 ## Hosting
 
