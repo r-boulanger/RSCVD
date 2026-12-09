@@ -31,7 +31,8 @@ vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), ctx);
 const ask = msg => new Promise(res => { const r = listener(msg, {}, res); if (r !== true && msg.type !== "ping") res(undefined); });
 (async () => {
-  assert.deepEqual(await ask({ type:"ping" }), { ok:true, version:"1.0.0" });
+  assert.deepEqual(await ask({ type:"ping" }), { ok:true, version:"1.0.0", panel:false });
+  assert.deepEqual(await new Promise(res => listener({ type:"ping" }, { tab:{ id:7 } }, res)), { ok:true, version:"1.0.0", panel:true });
   let r = await ask({ type:"fetchPdf", doi:"", oaUrls:[], almaLinks:[{ name:"Journals", url:"https://alma.example/link1" }] });
   assert.equal(r.ok, true); assert.equal(r.host, "journals.example"); assert.equal(r.route, "alma1"); assert.equal(r.size, pdfBytes.length);
   console.log("ok - follows a Bowdoin access link to the PDF its page lists");
