@@ -87,6 +87,11 @@
   .setup ol{padding-left:20px} .setup li{margin:6px 0}
   .bm{display:inline-block;background:var(--green);color:#fff !important;text-decoration:none;padding:7px 14px;border-radius:6px;font-weight:500;cursor:grab}
   #settings{position:absolute;right:24px;top:62px;z-index:5;background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;width:360px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+  #viewer-pane{position:fixed;top:0;right:0;bottom:0;width:min(62vw,1100px);z-index:8;background:#fff;border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.12);display:flex;flex-direction:column}
+  #viewer-pane[hidden]{display:none}
+  #viewer-pane .vbar{display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--mint);border-bottom:1px solid var(--line)}
+  #viewer-pane .vbar .addr{flex:1;min-width:0;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #viewer-pane iframe{flex:1;border:0;width:100%}
   footer{background:var(--mint);font-size:12.5px;color:var(--muted);padding:6px 24px;display:flex;gap:16px}
   @media (max-width:980px){ main{display:block;overflow:auto} #listPane,#detailPane{overflow:visible} #listPane{max-height:none} #detailPane{border-left:0;border-top:1px solid var(--line)} .top .in{padding:8px 12px} .tabs{padding:0 8px} }
 </style>
@@ -118,6 +123,11 @@
   <section id="listPane"></section>
   <section id="detailPane"><div class="empty">Pick a request to review it.</div></section>
 </main>
+<aside id="viewer-pane" hidden>
+  <div class="vbar"><strong id="vTitle">Primo</strong><span class="addr" id="vAddr"></span>
+    <button id="vWin" title="Open this page in its own window">Open in window</button><button id="vClose" class="primary">Close</button></div>
+  <iframe id="vFrame" title="Viewer" referrerpolicy="no-referrer-when-downgrade"></iframe>
+</aside>
 <footer><span>Checks Bowdoin's access through Alma's link resolver, Europe PMC, Crossref and OpenAlex. Nothing is sent to RSCVD from this page.</span></footer>
 
 <script>
@@ -131,9 +141,9 @@ const cfg = {
 };
 const RULES = { primaryNetwork:"RSCVD", consortium:"CBB", urgentDays:7, copyrightYears:5, copyrightLimit:5, publicDomainBefore:1930 };
 </script>
-<script src="citecheck.js?v=202612091824"></script>
-<script src="rscvd.js?v=202612091824"></script>
+<script src="citecheck.js?v=202612091836"></script>
+<script src="rscvd.js?v=202612091836"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="app.js?v=202612091824"></script>
+<script src="app.js?v=202612091836"></script>
 </body>
 </html>

@@ -481,3 +481,32 @@ $("btnSetup").onclick = () => { SEL = null; $("listPane").innerHTML = setupHTML(
 
 renderTabs(); renderList();
 detectHelper().then(() => { renderTabs(); checkAll().then(() => fetchAll()); });
+
+/* ---------------------------------------------------------------
+   In-app viewer. Primo lets itself be shown inside another page, so
+   Primo links open in a panel here. Publishers, Alma access links and
+   RSCVD refuse that (or lose your sign-in), so they open in one reused
+   window beside this one instead of piling up tabs.
+   --------------------------------------------------------------- */
+const FRAMEABLE = /(^|\.)primo\.exlibrisgroup\.com$/i;
+function openViewer(url, label){
+  $("vFrame").src = url; $("vAddr").textContent = url; $("vTitle").textContent = label || "Primo";
+  $("viewer-pane").hidden = false; $("viewer-pane").dataset.url = url;
+}
+function openSideWindow(url){
+  const w = Math.max(700, Math.round(screen.availWidth * 0.5)), h = screen.availHeight;
+  const left = (screen.availLeft || 0) + screen.availWidth - w, top = screen.availTop || 0;
+  const win = window.open(url, "rscvd-viewer", "popup,width=" + w + ",height=" + h + ",left=" + left + ",top=" + top);
+  if (win) win.focus(); else window.open(url, "_blank");
+}
+$("vClose").onclick = () => { $("viewer-pane").hidden = true; $("vFrame").src = "about:blank"; };
+$("vWin").onclick = () => { const u = $("viewer-pane").dataset.url; $("vClose").click(); openSideWindow(u); };
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("viewer-pane").hidden) $("vClose").click(); });
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest("#detailPane a[href^='http'], #listPane a[href^='http']");
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;   // Cmd/Ctrl-click still opens a normal tab
+  e.preventDefault();
+  let host = ""; try { host = new URL(a.href).host; } catch(err){}
+  if (FRAMEABLE.test(host)) openViewer(a.href, a.textContent.trim() || "Primo");
+  else openSideWindow(a.href);
+});
