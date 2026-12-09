@@ -25,7 +25,7 @@ function mk(url, status, ctype, buf){
   return { url, status, ok: status >= 200 && status < 300, headers:{ get: k => k.toLowerCase() === "content-type" ? ctype : null },
     arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length), text: async () => buf.toString(), json: async () => JSON.parse(buf.toString()) };
 }
-const ctx = { chrome:{ runtime:{ getManifest:() => ({ version:"1.0.0" }), onMessageExternal:{ addListener: f => listener = f } } },
+const ctx = { chrome:{ runtime:{ getManifest:() => ({ version:"1.0.0" }), onMessageExternal:{ addListener: f => listener = f } }, tabs:{ onRemoved:{ addListener(){} } }, declarativeNetRequest:{ updateSessionRules: async () => {} } },
   fetch:fakeFetch, AbortController, setTimeout, clearTimeout, URL, btoa:s => Buffer.from(s, "binary").toString("base64"), console };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), ctx);
