@@ -114,14 +114,18 @@ async function oaUrlsFor(it){
   if (q.doi){
     try {
       const w = await (await fetch("https://api.openalex.org/works/doi:" + encodeURIComponent(q.doi) + (cfg.email ? "?mailto=" + encodeURIComponent(cfg.email) : ""))).json();
+      const pages = [];
       for (const loc of [w.best_oa_location, ...(w.locations || [])]) if (loc && loc.is_oa){
         if (q.pubverRequired && loc.version && loc.version !== "publishedVersion") continue;
         if (loc.pdf_url) out.push(loc.pdf_url);
+        else if (loc.landing_page_url) pages.push(loc.landing_page_url);   // the helper reads the PDF its page lists
       }
+      if (!out.length && w.open_access && w.open_access.oa_url) out.push(w.open_access.oa_url);   // the ILL checker's OpenAlex free copy
+      out.push(...pages);
     } catch(err){}
     if (cfg.email) try { const u = await SOURCES.unpaywall(q.doi); if (u && u.url && !(q.pubverRequired && u.version && u.version !== "publishedVersion")) out.push(u.url); } catch(err){}
   }
-  return [...new Set(out)].slice(0, 4);
+  return [...new Set(out)].slice(0, 5);
 }
 
 async function fetchOne(tn){
@@ -136,7 +140,11 @@ async function fetchOne(tn){
     if (it.chapter.doi){ doi = it.chapter.doi; chapterFirst = true; }
   }
   let r = null;
-  if (HELPER) r = await helperCall({ type:"fetchPdf", tn, doi, oaUrls, almaLinks, chapterFirst });
+  // Routes that gave a wrong PDF before (removed by staff) are skipped, like the ILL checker's "Try again"
+  const skip = (it.pdf && it.pdf.skip) || [];
+  const title = (q.kind === "book" ? q.jtitle : q.atitle) || q.jtitle || "";
+  const author = surname(String(q.au || "").split(";")[0]) || "";
+  if (HELPER) r = await helperCall({ type:"fetchPdf", tn, doi, oaUrls, almaLinks, chapterFirst, title, author, skip, ebsco:ebscoCfg() });
   else {
     // Without the helper only a few free sites (like arXiv) let a web page download from them
     for (const u of oaUrls){
@@ -148,12 +156,39 @@ async function fetchOne(tn){
   if (!r) r = { ok:false, reason:"The PDF helper didn't answer." };
   if (r.ok){
     const buf = r.buf || Uint8Array.from(atob(r.base64), c => c.charCodeAt(0)).buffer;
-    it.pdf = { status:"found", source:r.source, host:r.host, size:buf.byteLength, at:new Date().toISOString() };
+    it.pdf = { status:"found", source:r.source, host:r.host, size:buf.byteLength, route:r.route || "", skip, at:new Date().toISOString() };
     await storeFetched(tn, it, q, { buf, source:r.source, host:r.host, finalUrl:r.finalUrl || "" });
   } else {
-    it.pdf = { status:"failed", reason:r.reason, landing:r.landing || "", botUrl:r.botUrl || "", at:new Date().toISOString(), helper:!!HELPER };
+    it.pdf = { status:"failed", reason:r.reason, landing:r.landing || "", botUrl:r.botUrl || "", browserUrl:r.browserUrl || "", browserKind:r.browserKind || "",
+               skip, at:new Date().toISOString(), helper:!!HELPER };
   }
   save();
+}
+/* EBSCO (EBSCOhost Integration Toolkit) sign-in, as in the ILL checker's EbscoProfile and
+   EbscoPassword settings. Kept in this browser only; sent only to the PDF helper. */
+function ebscoCfg(){ const profile = localStorage.getItem("rscvd-ebsco-profile") || "", password = localStorage.getItem("rscvd-ebsco-password") || "";
+  return profile && password ? { profile, password } : null; }
+
+/* Get it in a browser tab (helper 1.4+): for sites that only serve a real browser
+   window (bot checks) or show PDFs in their own viewer (EBSCO). The helper opens the
+   address in a tab and keeps the PDF as soon as the tab receives it. */
+async function fetchInTab(tn, onNote){
+  const it = Q.items[tn]; const f = it && it.pdf; if (!f || !f.browserUrl) return false;
+  const start = await helperCall({ type:"openInTab", url:f.browserUrl, kind:f.browserKind || "pdf" });
+  if (!start || !start.ok){ onNote((start && start.reason) || "The PDF helper didn't answer. It needs version 1.4 for this."); return false; }
+  for (;;){
+    await new Promise(ok => setTimeout(ok, 1500));
+    const s = await helperCall({ type:"tabStatus", id:start.id });
+    if (!s){ onNote("The PDF helper stopped answering."); return false; }
+    if (s.state === "wait"){ onNote(s.note || "Waiting for the PDF…"); continue; }
+    if (s.state === "err"){ onNote(s.reason || "Something went wrong."); return false; }
+    const buf = Uint8Array.from(atob(s.base64), c => c.charCodeAt(0)).buffer;
+    const q = enrich(it.req, it.auto && it.auto.epmc);
+    it.pdf = { status:"found", source:s.source, host:s.host, size:buf.byteLength, route:"browser", skip:f.skip || [], at:new Date().toISOString() };
+    await storeFetched(tn, it, q, { buf, source:s.source, host:s.host, finalUrl:s.finalUrl || "" });
+    save();
+    return true;
+  }
 }
 /* Store a fetched PDF. For a chapter request, a whole-book PDF is cut down to the
    chapter when chapter.js can find it confidently; otherwise it's kept whole and the
@@ -426,6 +461,10 @@ function renderPdf(){
       return;
     }
     let h = "";
+    const tabOk = f && f.status === "failed" && f.browserUrl && HELPER && !/^1\.[0-3]\./.test(HELPER);
+    if (tabOk) h += '<div style="margin-bottom:8px"><button class="primary" id="btnTab">Get it in a browser tab</button> <span class="muted" id="tabMsg">' +
+      (f.browserKind === "page" ? "Opens EBSCO in a new tab: click <strong>PDF Full Text</strong> there and the PDF comes back here by itself." :
+       "Opens the PDF in a new tab: if the site shows a check, it clears by itself (or do what it asks), and the PDF comes back here by itself.") + "</span></div>";
     if (f && f.status === "failed") h += '<div style="margin-bottom:8px">' + checkList([["warn", "Couldn't fetch it automatically: " + esc(f.reason || "")]]) +
       ((f.botUrl || f.landing) ? '<div class="links" style="margin-top:6px">' + (f.botUrl ? '<a target="_blank" rel="noopener" href="' + esc(f.botUrl) + '">Open the PDF in a browser tab</a>' : "") + (f.landing ? '<a target="_blank" rel="noopener" href="' + esc(f.landing) + '">Open the publisher\'s page</a>' : "") + "</div>" : "") + "</div>";
     if (!HELPER) h += '<p class="muted">Install the PDF helper (Settings) so PDFs are fetched automatically.</p>';
@@ -433,6 +472,9 @@ function renderPdf(){
     box.innerHTML = h + '<div id="drop">Or drop the complete PDF here, or <a href="#" id="pick">choose a file</a>.<br><span class="muted">It\'s checked and shown here before you save it.</span><input type="file" id="file" accept=".pdf,application/pdf" hidden></div>';
     $("pick").onclick = e => { e.preventDefault(); $("file").click(); };
     $("file").onchange = e => { const fl = e.target.files[0]; if (fl) loadPdf(fl, fl.name); };
+    if ($("btnTab")) $("btnTab").onclick = async () => { $("btnTab").disabled = true;
+      const ok = await fetchInTab(tn, t => { if (SEL === tn && $("tabMsg")) $("tabMsg").textContent = t; });
+      if (ok){ renderTabs(); renderList(); if (SEL === tn) renderPdf(); } else if ($("btnTab")) $("btnTab").disabled = false; };
     $("btnFetch").onclick = async () => { const b = $("btnFetch"); b.disabled = true; $("fetchMsg").textContent = "Fetching…"; await detectHelper(); await fetchOne(tn); renderTabs(); renderList(); if (SEL === tn) renderPdf(); };
     return;
   }
@@ -448,7 +490,8 @@ function renderPdf(){
     '<div style="margin:10px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="primary" id="btnSave">' + (bad ? "Save anyway as " : "Looks complete: save as ") + esc(tn) + '.pdf</button><span class="muted" id="saveMsg"></span></div>' +
     '<iframe id="viewer" title="PDF preview"></iframe>';
   const v = $("viewer"); v.src = PDF.url; v.style.display = "block";
-  $("pdfX").onclick = e => { e.preventDefault(); URL.revokeObjectURL(PDF.url); PDF = null; if (it && it.pdf && it.pdf.status === "found"){ it.pdf = { status:"failed", reason:"the fetched PDF was removed", at:new Date().toISOString(), helper:true }; save(); renderTabs(); renderList(); } renderPdf(); };
+  $("pdfX").onclick = e => { e.preventDefault(); URL.revokeObjectURL(PDF.url); PDF = null; if (it && it.pdf && it.pdf.status === "found"){ const sk = [...(it.pdf.skip || []), ...(it.pdf.route ? [it.pdf.route] : [])];
+      it.pdf = { status:"failed", reason:"the fetched PDF was removed" + (it.pdf.route ? "; trying again skips the route it came from (" + it.pdf.route + ")" : ""), skip:sk, at:new Date().toISOString(), helper:true }; save(); renderTabs(); renderList(); } renderPdf(); };
   $("btnSave").onclick = () => savePdf(tn + ".pdf");
   if ($("btnCut")) $("btnCut").onclick = async () => {
     const a = +$("cutFrom").value, b = +$("cutTo").value; $("cutMsg").textContent = "Cutting…";
@@ -621,7 +664,7 @@ async function renderFolderRow(){
 async function renderHelperRow(){
   const v = await detectHelper();
   $("helperRow").innerHTML = v ? '<span class="m-ok">✓ Installed (version ' + esc(v) + ")</span>" + ' · <a href="#" id="fetchAllBtn">fetch PDFs for every likely-available request</a>'
-      + (PANEL_ALL && !/^1\.[0-2]\./.test(v) ? "" : '<br><strong>Update available:</strong> version 1.3 shows every site inside the viewer panel, including links Primo opens in new tabs. <a href="install-helper.html" target="_blank" rel="noopener">How to update</a>.')
+      + (PANEL_ALL && !/^1\.[0-3]\./.test(v) ? "" : '<br><strong>Update available:</strong> version 1.4 fetches more PDFs the way the ILL citation checker does: sites with a bot check or EBSCO\'s viewer through a browser tab, EBSCO search, and a check that the PDF isn\'t cut off. <a href="install-helper.html" target="_blank" rel="noopener">How to update</a>.')
     : 'Not installed in this browser. <a href="install-helper.html" target="_blank" rel="noopener">How to install it</a> (Chrome or Edge, about a minute).';
   const b = $("fetchAllBtn"); if (b) b.onclick = e => { e.preventDefault(); $("settings").hidden = true; fetchAll(true); };
 }
@@ -630,9 +673,10 @@ function renderSyncRow(){ const r = $("syncRow"); if (r) r.innerHTML = (SYNC_NOT
   $("impFile").onchange = async e => { const f = e.target.files[0]; if (!f) return;
     try { const r = mergeProgress(JSON.parse(await f.text())); $("impMsg").innerHTML = '<span class="m-ok">✓ ' + r.added + " added, " + r.updated + " updated</span>"; renderTabs(); renderList(); if (SEL) renderDetail(); }
     catch(err){ $("impMsg").innerHTML = '<span class="m-bad">' + esc(err.message) + "</span>"; } }; }
-$("btnSettings").onclick = () => { const s = $("settings"); s.hidden = !s.hidden; $("setEmail").value = cfg.email; renderFolderRow(); renderHelperRow(); renderSyncRow(); };
+$("btnSettings").onclick = () => { const s = $("settings"); s.hidden = !s.hidden; $("setEmail").value = cfg.email; $("setEbscoProf").value = localStorage.getItem("rscvd-ebsco-profile") || ""; $("setEbscoPwd").value = localStorage.getItem("rscvd-ebsco-password") || ""; renderFolderRow(); renderHelperRow(); renderSyncRow(); };
 $("setClose").onclick = () => $("settings").hidden = true;
-$("setSave").onclick = () => { cfg.email = $("setEmail").value.trim(); localStorage.setItem("rscvd-email", cfg.email); $("settings").hidden = true; };
+$("setSave").onclick = () => { cfg.email = $("setEmail").value.trim(); localStorage.setItem("rscvd-email", cfg.email);
+  localStorage.setItem("rscvd-ebsco-profile", $("setEbscoProf").value.trim()); localStorage.setItem("rscvd-ebsco-password", $("setEbscoPwd").value); $("settings").hidden = true; };
 $("setReset").onclick = () => { if (confirm("Forget all " + Q.order.length + " requests and their flags in this browser?")){ Q = { items:{}, order:[] }; save(); SEL = null; renderTabs(); renderList(); renderDetail(); $("settings").hidden = true; } };
 $("btnSetup").onclick = () => { SEL = null; $("listPane").innerHTML = setupHTML(); wireSetup(); renderDetail(); };
 
