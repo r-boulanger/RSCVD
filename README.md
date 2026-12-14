@@ -21,7 +21,7 @@ A web page for working through RSCVD's **orphaned lending requests**: it collect
 - `sample-requests.json`: a few real requests from 2026-12-08 to try it with.
 - `collect.js`: what the bookmark loads; built from `rscvd.js` with `node tools/build.js`.
 - `chapter.js`: for chapter requests, finds the chapter DOI (Crossref) and cuts the chapter out of a whole-book PDF (tests/chapter.test.js needs `npm i pdf-lib@1.17.1 pdfjs-dist@3.11.174`).
-- `extension/`: the Chrome/Edge PDF helper (zipped as `RSCVD-PDF-helper.zip`).
+- `extension/`: the Chrome/Edge PDF helper (zipped as `RSCVD-PDF-helper.zip`). It fetches PDFs the same way as the ILL citation checker's Fetch PDF ([ILL-Addons](https://github.com/r-boulanger/ILL-Addons) `StrategyAgent.lua`): Bowdoin's Alma links, free copies (Europe PMC, OpenAlex, Unpaywall), EBSCO's EIT search (when an EBSCO profile is set in Settings), Brill and De Gruyter Brill rules, then the DOI and the publisher's page. A PDF counts only if it is complete (ends with `%%EOF`) and isn't a Brill preview. Sites behind a bot check (Cloudflare, AWS WAF) and EBSCO's own viewer get a **Get it in a browser tab** button: the helper opens a tab and keeps the PDF as soon as the tab receives it. Removing a wrong PDF makes the next try skip the route it came from.
 - `tests/`: `node tests/test.js` and `node tests/extension.test.js`.
 
 ## Hosting
